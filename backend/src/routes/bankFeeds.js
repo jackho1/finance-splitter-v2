@@ -1,10 +1,10 @@
 const express = require('express');
 const path = require('path');
 const util = require('util');
-const { exec } = require('child_process');
-const { asyncRoute } = require('../helpers');
+const { execFile } = require('child_process');
+const { asyncRoute, ok } = require('../helpers');
 
-const execPromise = util.promisify(exec);
+const execFilePromise = util.promisify(execFile);
 const router = express.Router();
 
 // Allow overriding the Python interpreter (e.g. a virtualenv) via env var.
@@ -12,9 +12,9 @@ const router = express.Router();
 const PYTHON_BIN = process.env.PYTHON_BIN || 'python3';
 
 const FEEDS = {
-  shared:   { script: 'shared_bank_feed.py',   label: 'Bank feeds',           successPhrase: 'Transactions inserted successfully' },
-  personal: { script: 'personal_bank_feed.py', label: 'Personal bank feeds',  successPhrase: 'Successfully processed' },
-  offset:   { script: 'offset_bank_feed.py',   label: 'Offset bank feeds',    successPhrase: 'Successfully processed' },
+  shared:   { script: 'shared_bank_feed.py',   label: 'Bank feeds' },
+  personal: { script: 'personal_bank_feed.py', label: 'Personal bank feeds' },
+  offset:   { script: 'offset_bank_feed.py',   label: 'Offset bank feeds' },
 };
 
 function makeHandler(key) {
@@ -23,19 +23,24 @@ function makeHandler(key) {
 
   return asyncRoute(async (_req, res) => {
     console.log(`Refreshing ${cfg.label} data...`);
-    const { stdout, stderr } = await execPromise(`${PYTHON_BIN} ${scriptPath}`);
-    if (stderr) console.warn(`Python script warnings: ${stderr}`);
-    console.log(`Python script output: ${stdout}`);
+    let stdout;
+    try {
+      // Rejects when the script exits with an error (API down, bad key, database error)
+      const result = await execFilePromise(PYTHON_BIN, [scriptPath]);
+      stdout = result.stdout;
+      console.log(`Python script log: ${result.stderr}`);
+    } catch (err) {
+      console.error(`Error refreshing ${cfg.label}:`, err);
+      return res.status(500).json({
+        success: false, error: `Failed to refresh ${cfg.label.toLowerCase()}`, details: err.stderr || err.message,
+      });
+    }
 
-    const noNew = stdout.includes('No transactions found to process');
-    const success = stdout.includes(cfg.successPhrase);
-    const message = success
-      ? `${cfg.label} refreshed successfully`
-      : noNew
-        ? `${cfg.label} process completed but no new transactions were found`
-        : `${cfg.label} process completed`;
-
-    res.status(200).json({ success: true, message, details: stdout });
+    const newCount = Number(stdout.match(/NEW_TRANSACTIONS=(\d+)/)?.[1] ?? 0);
+    const summary = newCount ? `${newCount} new transaction${newCount === 1 ? '' : 's'}` : 'no new transactions';
+    return ok(res, undefined, {
+      message: `${cfg.label} refreshed: ${summary}`, new_count: newCount, details: stdout,
+    });
   });
 }
 

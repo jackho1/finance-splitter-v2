@@ -4,8 +4,12 @@ import { getApiUrl, getApiUrlWithParams } from './utils/apiUtils';
 
 // Import utility functions
 import { applyFilters } from './utils/filterTransactions';
+import { DateFilterDropdown } from './components/DateFilterDropdown';
+import { BalanceSubtractionCard } from './components/BalanceSubtractionCard';
 import { groupSplitTransactions } from './utils/transactionGrouping'; //Note: If transaction groupings change in this page, this solution will need to be updated to account for split transactions
 import { optimizedHandlePersonalUpdate } from './utils/updateHandlers';
+import { toLocalDateString } from './utils/dates';
+import { roundToCents, sumAmounts } from './utils/money';
 import {
   createDragImage,
   handleDragOverWithReorder,
@@ -114,7 +118,7 @@ const TableDropdownMenu = ({
     >
       {/* Search field - optional enhancement */}
       {availableOptions.length > 10 && !skipSearch && (
-        <div className="filter-search" style={{ padding: '8px 10px', borderBottom: '1px solid #f0f0f0' }}>
+        <div className="filter-search" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-border)' }}>
           <input
             type="text"
             placeholder="Search..."
@@ -122,7 +126,7 @@ const TableDropdownMenu = ({
               width: '100%',
               padding: '6px 10px',
               fontSize: '13px',
-              border: '1px solid #e5e7eb',
+              border: '1px solid var(--color-inputBorder)',
               borderRadius: '4px',
             }}
           />
@@ -148,7 +152,7 @@ const TableDropdownMenu = ({
                 display: 'flex',
                 alignItems: 'center',
               }}
-              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
+              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)'}
               onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
               onClick={(e) => {
                 e.stopPropagation();
@@ -178,11 +182,11 @@ const TableDropdownMenu = ({
               transition: 'background 0.2s',
               display: 'flex',
               alignItems: 'center',
-              borderTop: '1px solid #f0f0f0',
+              borderTop: '1px solid var(--color-border)',
               marginTop: '4px',
               paddingTop: '8px',
             }}
-            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)'}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
             onClick={(e) => {
               e.stopPropagation();
@@ -195,7 +199,7 @@ const TableDropdownMenu = ({
               onChange={() => { }} // Handled by parent div onClick
               style={{ marginRight: '6px', cursor: 'pointer' }}
             />
-            <span style={{ fontSize: '13px', fontStyle: 'italic', color: '#6b7280' }}>
+            <span style={{ fontSize: '13px', fontStyle: 'italic', color: 'var(--color-textSecondary)' }}>
               {emptyLabel}
             </span>
           </div>
@@ -223,134 +227,6 @@ const TableDropdownMenu = ({
             }}
             style={{
               padding: '3px 6px',
-              backgroundColor: 'transparent',
-              color: '#6b7280',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.target.style.backgroundColor = '#f9fafb';
-              e.target.style.color = '#374151';
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.backgroundColor = 'transparent';
-              e.target.style.color = '#6b7280';
-            }}
-          >
-            Clear
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// Specialized date filter dropdown component
-const DateFilterDropdown = ({
-  isActive,
-  dateFilter,
-  onChange,
-  onClear,
-  dateRange,
-  width = '220px',
-}) => {
-  // Stop clicks from propagating and closing the dropdown
-  const handleClick = (e) => e.stopPropagation();
-
-  if (!isActive) return null;
-
-  return (
-    <div
-      className="filter-dropdown"
-      onClick={handleClick}
-      style={{
-        position: 'absolute',
-        top: '100%',
-        zIndex: 1000,
-        background: 'var(--color-backgroundElevated)',
-        border: '1px solid var(--color-border)',
-        borderRadius: '6px',
-        boxShadow: '0 4px 12px var(--color-shadow)',
-        width: width,
-        marginTop: '5px',
-        padding: '12px',
-      }}
-    >
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{
-          display: 'block',
-          fontSize: '12px',
-          fontWeight: '500',
-          color: 'var(--color-text)',
-          marginBottom: '4px'
-        }}>
-          From:
-        </label>
-        <input
-          type="date"
-          name="startDate"
-          value={dateFilter.startDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{
-          display: 'block',
-          fontSize: '12px',
-          fontWeight: '500',
-          color: 'var(--color-text)',
-          marginBottom: '4px'
-        }}>
-          To:
-        </label>
-        <input
-          type="date"
-          name="endDate"
-          value={dateFilter.endDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      {(dateFilter.startDate || dateFilter.endDate) && (
-        <div style={{
-          display: 'flex',
-          justifyContent: 'flex-end',
-          paddingTop: '8px',
-          borderTop: '1px solid var(--color-border)'
-        }}>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onClear();
-            }}
-            style={{
-              padding: '4px 8px',
               backgroundColor: 'transparent',
               color: 'var(--color-textSecondary)',
               border: '1px solid var(--color-borderSecondary)',
@@ -432,7 +308,7 @@ const SortableHeader = ({ column, sortBy, onSort, children, hasFilter = false, o
 
 const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   // TEMPORARY: Balance subtraction from .env (easily removable)
-  const [BALANCE_SUBTRACTION, setBALANCE_SUBTRACTION] = useState(0);
+  const [balanceSubtraction, setBalanceSubtraction] = useState({ amount: 0, defaultAmount: 0, isDefault: true });
 
   const [transactions, setTransactions] = useState([]);
   const [filteredTransactions, setFilteredTransactions] = useState([]);
@@ -500,6 +376,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   // Personal Split Configuration States
   const [personalSplitEnabled, setPersonalSplitEnabled] = useState(false);
   const [personalSplitDefaultDays, setPersonalSplitDefaultDays] = useState(7);
+  const [personalSplitDaysDraft, setPersonalSplitDaysDraft] = useState(null);
   const [personalSplitGroups, setPersonalSplitGroups] = useState([]);
   const [personalSplitMappings, setPersonalSplitMappings] = useState([]);
   const [availableBudgetCategories, setAvailableBudgetCategories] = useState([]);
@@ -573,6 +450,26 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       await axios.put(getApiUrlWithParams('/personal-settings/:userId', { userId }), settingsUpdate);
     } catch (error) {
       console.error('Error saving personal settings:', error);
+    }
+  };
+
+  const loadBalanceSubtraction = async () => {
+    const { data } = await axios.get(getApiUrl(`/balance-subtraction?userId=${userId}`));
+    setBalanceSubtraction({
+      amount: data.amount,
+      defaultAmount: data.default_amount,
+      isDefault: data.is_default
+    });
+  };
+
+  // Pass null to go back to the SUBTRACTION value in the backend's .env
+  const saveBalanceSubtraction = async (amount) => {
+    try {
+      await axios.put(getApiUrlWithParams('/personal-settings/:userId', { userId }), { balance_subtraction: amount });
+      await loadBalanceSubtraction();
+    } catch (error) {
+      console.error('Error saving balance subtraction:', error);
+      showErrorNotification('Failed to save the balance subtraction. Please try again.');
     }
   };
 
@@ -664,23 +561,25 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     if (!userId) return;
 
     try {
-      // First, delete existing mappings for this group
-      const existingMappings = personalSplitGroups.find(g => g.id === groupId)?.mapped_categories || [];
-      if (existingMappings.length > 0) {
-        await axios.delete(getApiUrlWithParams('/personal-split-mapping/bulk/:userId', { userId }), {
-          data: {
-            personal_split_group_id: groupId,
-            budget_categories: existingMappings.map(m => m.budget_category)
-          }
-        });
-      }
+      const existing = (personalSplitGroups.find(g => g.id === groupId)?.mapped_categories || []).map(m => m.budget_category);
+      const added = budgetCategories.filter(category => !existing.includes(category));
+      const removed = existing.filter(category => !budgetCategories.includes(category));
 
-      // Then, create new mappings
-      if (budgetCategories.length > 0) {
+      // Add before removing, so a failure can't lose the mappings that were already there
+      if (added.length > 0) {
         await axios.post(getApiUrl('/personal-split-mapping'), {
           user_id: userId,
           personal_split_group_id: groupId,
-          budget_categories: budgetCategories
+          budget_categories: added
+        });
+      }
+
+      if (removed.length > 0) {
+        await axios.delete(getApiUrlWithParams('/personal-split-mapping/bulk/:userId', { userId }), {
+          data: {
+            personal_split_group_id: groupId,
+            budget_categories: removed
+          }
         });
       }
 
@@ -773,7 +672,10 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   };
 
   // Double-click feature
-  const handleCategoryDoubleClick = (category) => {
+  const handleCategoryDoubleClick = (bucket) => {
+    // Transactions in the "Uncategorized" bucket have no category
+    const category = bucket === 'Uncategorized' ? null : bucket;
+
     // Get the earliest date from all transactions
     const earliestDate = getMinMaxDates().min;
 
@@ -791,7 +693,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
 
     // Show notification
     const notification = document.createElement('div');
-    notification.textContent = `Now showing all transactions for "${category}"`;
+    notification.textContent = `Now showing all transactions for "${bucket}"`;
     notification.style.position = 'fixed';
     notification.style.top = '20px';
     notification.style.right = '20px';
@@ -1015,7 +917,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   // Add new transaction state
   const [isAddingTransaction, setIsAddingTransaction] = useState(false);
   const [newTransaction, setNewTransaction] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDateString(),
     description: '',
     amount: '',
     category: null
@@ -1114,8 +1016,11 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
           // Also call loadPersonalSettings as a backup to ensure proper boolean handling
           await loadPersonalSettings();
 
-          // TEMPORARY: Fetch balance subtraction (easily removable)
-          try { const sub = await axios.get(getApiUrl('/balance-subtraction')); setBALANCE_SUBTRACTION(sub.data.amount); } catch (e) { }
+          try {
+            await loadBalanceSubtraction();
+          } catch (error) {
+            console.error('Error loading balance subtraction:', error);
+          }
 
           setIsTransactionsLoading(false);
 
@@ -1206,7 +1111,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       if (response.data.success) {
         // Show success notification
         const notification = document.createElement('div');
-        notification.textContent = 'Personal bank feeds refreshed successfully!';
+        notification.textContent = response.data.message || 'Personal bank feeds refreshed successfully!';
         notification.style.position = 'fixed';
         notification.style.top = '20px';
         notification.style.right = '20px';
@@ -1359,9 +1264,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     setFilters(prev => ({ ...prev, sortBy: newSort }));
   };
 
-  const handleDateFilterChange = (e) => {
-    const { name, value } = e.target;
-    setDateFilter(prev => ({ ...prev, [name]: value }));
+  const handleDateFilterApply = (nextDateFilter) => {
+    setDateFilter(nextDateFilter);
+    setActiveFilterColumn(null);
   };
 
   const clearFilters = () => {
@@ -1383,8 +1288,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     });
 
     return {
-      min: minDate.toISOString().split('T')[0],
-      max: maxDate.toISOString().split('T')[0]
+      min: toLocalDateString(minDate),
+      max: toLocalDateString(maxDate)
     };
   };
 
@@ -1433,6 +1338,12 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       setIsUpdating,
       showErrorNotification
     );
+  };
+
+  // What the cell editor starts with: the value as shown in the table
+  const getEditValue = (transaction, field) => {
+    if (field === 'date') return transaction.date ? toLocalDateString(transaction.date) : '';
+    return transaction[field] || '';
   };
 
   const renderCell = (transaction, field) => {
@@ -1535,7 +1446,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     return (
       <div
         className="cell-content editable-cell"
-        onDoubleClick={() => handleDoubleClick(transaction.id, field, transaction[field] || '')}
+        onDoubleClick={() => handleDoubleClick(transaction.id, field, getEditValue(transaction, field))}
       >
         {isEmpty ? (
           <span className="empty-value"></span>
@@ -1566,7 +1477,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     else if (transaction.split_from_id) {
       const originalTransaction = transactions.find(t => t.id === transaction.split_from_id);
       const allSplits = transactions.filter(t => t.split_from_id === transaction.split_from_id);
-      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)];
+      // The original can be missing if it was deleted
+      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)].filter(Boolean);
     }
     return [];
   };
@@ -1651,7 +1563,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                 <DateFilterDropdown
                   isActive={activeFilterColumn === 'date'}
                   dateFilter={dateFilter}
-                  onChange={handleDateFilterChange}
+                  onApply={handleDateFilterApply}
                   onClear={() => setDateFilter({ startDate: '', endDate: '' })}
                   dateRange={dateRange}
                 />
@@ -1767,7 +1679,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                             flexShrink: 0
                           }}
                           onMouseOver={(e) => {
-                            e.currentTarget.style.backgroundColor = '#f0f0f0';
+                            e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)';
                           }}
                           onMouseOut={(e) => {
                             e.currentTarget.style.backgroundColor = 'transparent';
@@ -1897,7 +1809,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
 
   const resetNewTransactionForm = () => {
     setNewTransaction({
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateString(),
       description: '',
       amount: '',
       category: null
@@ -2120,7 +2032,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       return;
     }
     const userId = currentUser.id;
-    const today = new Date().toISOString().split('T')[0];
+    const today = toLocalDateString();
     const effectiveFilters = { ...smartSplitFilters };
     if (!effectiveFilters.endDate) {
       effectiveFilters.endDate = today;
@@ -2179,10 +2091,10 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   // Split Transaction Handlers
   const handleSplitTransaction = (transaction) => {
     // Auto-populate smart split filters with user's configured defaults
-    const today = new Date().toISOString().split('T')[0];
+    const today = toLocalDateString();
     const daysAgo = new Date();
     daysAgo.setDate(daysAgo.getDate() - personalSplitDefaultDays);
-    const daysAgoString = daysAgo.toISOString().split('T')[0];
+    const daysAgoString = toLocalDateString(daysAgo);
 
     setTransactionToSplit(transaction);
     setSplitTransactions([{
@@ -2236,7 +2148,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       return sum + (parseFloat(split.amount) || 0);
     }, 0);
 
-    return originalAmount - splitTotal;
+    return roundToCents(originalAmount - splitTotal);
   };
 
   const handleSaveSplit = async () => {
@@ -2250,9 +2162,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       return;
     }
 
-    const totalSplitAmount = splitTransactions.reduce((sum, split) =>
-      sum + parseFloat(split.amount || 0), 0
-    );
+    const totalSplitAmount = sumAmounts(splitTransactions);
 
     const originalAmount = parseFloat(transactionToSplit.amount) || 0;
 
@@ -2343,7 +2253,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       }
     } catch (error) {
       console.error('Error splitting transaction:', error);
-      showErrorNotification('Failed to split transaction. Please try again.');
+      showErrorNotification(error.response?.data?.error || 'Failed to split transaction. Please try again.');
     } finally {
       setIsSavingSplit(false);
     }
@@ -2401,9 +2311,14 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     savePersonalSettings({ personal_split_enabled: checked });
   };
 
-  const handlePersonalSplitDefaultDaysChange = (days) => {
-    setPersonalSplitDefaultDays(days);
-    savePersonalSettings({ personal_split_default_days: days });
+  // `personalSplitDaysDraft` holds what is being typed; it is saved when leaving the field
+  const handlePersonalSplitDefaultDaysSave = () => {
+    const days = parseInt(personalSplitDaysDraft, 10);
+    setPersonalSplitDaysDraft(null);
+    if (days >= 1 && days <= 365 && days !== personalSplitDefaultDays) {
+      setPersonalSplitDefaultDays(days);
+      savePersonalSettings({ personal_split_default_days: days });
+    }
   };
 
   // Edit mode helper functions
@@ -2431,7 +2346,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     });
 
     // Check if there are any remaining unsaved changes
-    const remainingChanges = Object.keys(editingChanges).filter(id => id !== groupId);
+    const remainingChanges = Object.keys(editingChanges).filter(id => Number(id) !== groupId);
     setHasUnsavedChanges(remainingChanges.length > 0);
   };
 
@@ -2465,7 +2380,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       });
 
       // Check if there are any remaining unsaved changes
-      const remainingChanges = Object.keys(editingChanges).filter(id => id !== groupId);
+      const remainingChanges = Object.keys(editingChanges).filter(id => Number(id) !== groupId);
       setHasUnsavedChanges(remainingChanges.length > 0);
     } catch (error) {
       showErrorNotification('Failed to save category mappings');
@@ -2603,7 +2518,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
         rule_name: `Rule ${autoDistributionRules.length + 1}`,
         amount: 0,
         source_bucket: '',
-        destBucket: ''
+        dest_bucket: ''
       };
 
       const response = await axios.post(getApiUrl('/auto-distribution-rules'), newRule);
@@ -2612,6 +2527,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       }
     } catch (error) {
       console.error('Error adding distribution rule:', error);
+      showErrorNotification('Failed to add the distribution rule. Please try again.');
     }
   };
 
@@ -2627,7 +2543,12 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     }
   };
 
-  // Update a distribution rule
+  // Update a rule on screen only, while the user is still typing
+  const editDistributionRule = (id, field, value) => {
+    setAutoDistributionRules(prev => prev.map(rule => (rule.id === id ? { ...rule, [field]: value } : rule)));
+  };
+
+  // Save a distribution rule
   const updateDistributionRule = async (id, field, value) => {
     try {
       // Convert frontend field names to database field names
@@ -2644,10 +2565,13 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       });
 
       if (response.data.success) {
-        await loadAutoDistributionRules(); // Reload to get updated rules
+        // Only touch the saved field: another one may already be being edited
+        editDistributionRule(id, field, field === 'amount' ? response.data.data.amount : value);
       }
     } catch (error) {
       console.error('Error updating distribution rule:', error);
+      showErrorNotification(error.response?.data?.error || 'Failed to save the distribution rule. Please try again.');
+      await loadAutoDistributionRules(); // Put back the saved values
     }
   };
 
@@ -2664,7 +2588,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
           left: '0',
           width: '100%',
           height: '100%',
-          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          backgroundColor: 'var(--color-modalOverlay)',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
@@ -3115,7 +3039,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                   const latestClosingBalance = latestTransaction
                     ? (typeof latestTransaction.closing_balance === 'number' ?
                       latestTransaction.closing_balance :
-                      parseFloat(latestTransaction.closing_balance) || 0) - BALANCE_SUBTRACTION
+                      parseFloat(latestTransaction.closing_balance) || 0) - balanceSubtraction.amount
                     : 0;
 
                   // Format number with commas
@@ -3399,7 +3323,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                   const latestClosingBalance = latestTransaction
                     ? (typeof latestTransaction.closing_balance === 'number' ?
                       latestTransaction.closing_balance :
-                      parseFloat(latestTransaction.closing_balance) || 0) - BALANCE_SUBTRACTION
+                      parseFloat(latestTransaction.closing_balance) || 0) - balanceSubtraction.amount
                     : 0;
 
                   // Format number with commas
@@ -3691,7 +3615,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
           (handleAutoDistributionEnabledChange, addDistributionRule,
           updateDistributionRule, removeDistributionRule,
           handleHideZeroBalanceBucketsChange, handlePersonalSplitEnabledChange,
-          handlePersonalSplitDefaultDaysChange,
+          handlePersonalSplitDefaultDaysSave,
           handleEnableNegativeOffsetBucketChange,
           handleNegativeOffsetBucketChange, setShowPersonalSplitConfig) are
           called unchanged — only the layout changed. */}
@@ -3762,10 +3686,12 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                         >
                           <div className="flex items-center gap-2">
                             <Input
-                              value={rule.name || `Rule ${index + 1}`}
-                              onChange={(e) =>
-                                updateDistributionRule(rule.id, 'name', e.target.value || `Rule ${index + 1}`)
+                              value={rule.name || ''}
+                              onChange={(e) => editDistributionRule(rule.id, 'name', e.target.value)}
+                              onBlur={(e) =>
+                                updateDistributionRule(rule.id, 'name', e.target.value.trim() || `Rule ${index + 1}`)
                               }
+                              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                               placeholder={`Rule ${index + 1}`}
                               className="h-8 flex-1 text-sm"
                             />
@@ -3789,9 +3715,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                               <Input
                                 type="number"
                                 value={rule.amount}
-                                onChange={(e) =>
-                                  updateDistributionRule(rule.id, 'amount', e.target.value)
-                                }
+                                onChange={(e) => editDistributionRule(rule.id, 'amount', e.target.value)}
+                                onBlur={(e) => updateDistributionRule(rule.id, 'amount', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                                 className="h-8 text-right text-sm"
                                 placeholder="1000"
                               />
@@ -3909,10 +3835,10 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                         type="number"
                         min="1"
                         max="365"
-                        value={personalSplitDefaultDays}
-                        onChange={(e) =>
-                          handlePersonalSplitDefaultDaysChange(parseInt(e.target.value, 10) || 7)
-                        }
+                        value={personalSplitDaysDraft ?? personalSplitDefaultDays}
+                        onChange={(e) => setPersonalSplitDaysDraft(e.target.value)}
+                        onBlur={handlePersonalSplitDefaultDaysSave}
+                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                         className="h-8 w-20 text-right text-sm"
                       />
                       <span className="text-sm text-muted-foreground">days</span>
@@ -3980,6 +3906,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                 </CardContent>
               )}
             </Card>
+
+            {/* Section 5 — Balance subtraction */}
+            <BalanceSubtractionCard {...balanceSubtraction} onSave={saveBalanceSubtraction} />
           </div>
 
           <DialogFooter className="border-t border-border px-6 py-4">
@@ -4035,13 +3964,13 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                   animation: 'spin 1s linear infinite',
                   margin: '0 auto 16px'
                 }}></div>
-                <p style={{ fontSize: '14px', color: '#6b7280' }}>Loading split configuration...</p>
+                <p style={{ fontSize: '14px', color: 'var(--color-textSecondary)' }}>Loading split configuration...</p>
               </div>
             ) : (
               <div>
                 <div style={{ marginBottom: '16px' }}> {/* Reduced from 20px */}
                   <p style={{
-                    color: '#6b7280',
+                    color: 'var(--color-textSecondary)',
                     fontSize: '13px', // Reduced from 14px
                     margin: '0 0 12px 0', // Reduced from 16px
                     lineHeight: '1.4'
@@ -4094,7 +4023,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                             marginLeft: '0px',
                             fontSize: '13px', // Reduced from 14px
                             fontWeight: '500',
-                            color: '#374151'
+                            color: 'var(--color-text)'
                           }}>
                             Group Name
                           </label>
@@ -4145,7 +4074,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                                 gap: '4px',
                                 padding: '4px',
                                 marginBottom: '4px',
-                                borderBottom: '1px solid #e5e7eb'
+                                borderBottom: '1px solid var(--color-border)'
                               }}>
                                 {newGroupForm.budget_categories.map(category => (
                                   <span key={category} style={{
@@ -4204,12 +4133,12 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                                     borderRadius: '3px',
                                     transition: 'background-color 0.2s',
                                     opacity: isDisabled ? 0.5 : 1,
-                                    backgroundColor: isSelected ? '#f0f4ff' : 'transparent',
+                                    backgroundColor: isSelected ? 'var(--color-backgroundHover)' : 'transparent',
                                     fontSize: '12px', // Reduced from 13px
                                     lineHeight: '1.2' // Tighter line height
                                   }}
-                                    onMouseEnter={(e) => !isDisabled && (e.currentTarget.style.backgroundColor = isSelected ? '#f0f4ff' : '#f9fafb')}
-                                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? '#f0f4ff' : 'transparent'}
+                                    onMouseEnter={(e) => !isDisabled && (e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)')}
+                                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? 'var(--color-backgroundHover)' : 'transparent'}
                                   >
                                     <input
                                       type="checkbox"
@@ -4230,7 +4159,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                                       }}
                                     />
                                     <span style={{
-                                      color: isDisabled ? '#9ca3af' : '#374151',
+                                      color: isDisabled ? 'var(--color-textTertiary)' : 'var(--color-text)',
                                       whiteSpace: 'nowrap',
                                       overflow: 'hidden',
                                       textOverflow: 'ellipsis'
@@ -4262,7 +4191,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                             marginLeft: '0px',
                             fontSize: '13px', // Reduced from 14px
                             fontWeight: '500',
-                            color: '#374151'
+                            color: 'var(--color-text)'
                           }}>
                             Personal Bucket
                           </label>
@@ -4385,7 +4314,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                             }}>
                               <h4 style={{
                                 margin: '0',
-                                color: '#1e293b',
+                                color: 'var(--color-text)',
                                 fontSize: '14px',
                                 fontWeight: '600',
                                 lineHeight: '1.2'
@@ -4394,8 +4323,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                               </h4>
                               <span style={{
                                 fontSize: '12px',
-                                color: '#64748b',
-                                backgroundColor: '#e2e8f0',
+                                color: 'var(--color-textSecondary)',
+                                backgroundColor: 'var(--color-backgroundHover)',
                                 padding: '1px 5px',
                                 borderRadius: '8px',
                                 fontWeight: '500',
@@ -4406,13 +4335,13 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                             </div>
                             <p style={{
                               margin: '0',
-                              color: '#64748b',
+                              color: 'var(--color-textSecondary)',
                               fontSize: '12px', // Reduced from 13px
                               display: 'flex',
                               alignItems: 'center',
                               gap: '4px'
                             }}>
-                              → <strong style={{ color: '#4b5563' }}>{group.personal_category}</strong>
+                              → <strong style={{ color: 'var(--color-text)' }}>{group.personal_category}</strong>
                             </p>
                           </div>
                           <div style={{
@@ -4599,14 +4528,14 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                                     padding: '2px 4px', // Updated to match add form (was 2px 3px)
                                     cursor: isDisabled ? 'not-allowed' : 'pointer',
                                     borderRadius: '3px',
-                                    backgroundColor: isSelected ? '#f0f4ff' : 'transparent',
+                                    backgroundColor: isSelected ? 'var(--color-backgroundHover)' : 'transparent',
                                     opacity: isDisabled ? 0.5 : 1,
                                     fontSize: '12px', // Updated to match add form (was 11px)
                                     lineHeight: '1.2', // Tighter line height
                                     transition: 'background-color 0.2s'
                                   }}
-                                    onMouseEnter={(e) => !isDisabled && (e.currentTarget.style.backgroundColor = isSelected ? '#f0f4ff' : '#f9fafb')}
-                                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? '#f0f4ff' : 'transparent'}
+                                    onMouseEnter={(e) => !isDisabled && (e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)')}
+                                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? 'var(--color-backgroundHover)' : 'transparent'}
                                   >
                                     <input
                                       type="checkbox"
@@ -4623,7 +4552,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                                       }}
                                     />
                                     <span style={{
-                                      color: isDisabled ? '#9ca3af' : '#374151',
+                                      color: isDisabled ? 'var(--color-textTertiary)' : 'var(--color-text)',
                                       whiteSpace: 'nowrap',
                                       overflow: 'hidden',
                                       textOverflow: 'ellipsis'
@@ -5434,123 +5363,31 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       {/* Transactions table with modern styling */}
       {renderTransactionsTable()}
 
-      {/* Unsaved Changes Confirmation Modal */}
-      {showUnsavedChangesModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'var(--color-modalBackground)',
-            borderRadius: '12px',
-            padding: '24px',
-            maxWidth: '400px',
-            width: '90%',
-            boxShadow: '0 20px 25px -5px var(--color-shadow), 0 10px 10px -5px var(--color-shadowLight)',
-            animation: 'modalSlideIn 0.2s ease-out'
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              marginBottom: '16px'
-            }}>
-              <div style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                backgroundColor: '#fef3c7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginRight: '12px'
-              }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <line x1="12" y1="9" x2="12" y2="13" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              </div>
-              <h3 style={{
-                margin: 0,
-                fontSize: '18px',
-                fontWeight: '600',
-                color: '#111827'
-              }}>
-                Unsaved Changes
-              </h3>
-            </div>
-
-            <p style={{
-              margin: '0 0 20px 0',
-              fontSize: '14px',
-              color: '#6b7280',
-              lineHeight: '1.5'
-            }}>
+      {/* Unsaved changes confirmation. A Dialog like the split configuration it covers:
+          an open Dialog blocks clicks on everything outside the dialog stack. */}
+      <Dialog
+        open={showUnsavedChangesModal}
+        onOpenChange={(open) => {
+          if (!open) handleCancelDiscardChanges();
+        }}
+      >
+        <DialogContent className="max-w-[95vw] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Unsaved Changes</DialogTitle>
+            <DialogDescription>
               You have unsaved changes to your split group configuration. Are you sure you want to close without saving? All changes will be discarded.
-            </p>
-
-            <div style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: '12px'
-            }}>
-              <button
-                onClick={handleCancelDiscardChanges}
-                style={{
-                  padding: '10px 16px',
-                  backgroundColor: 'var(--color-buttonSecondary)',
-                  color: 'var(--color-buttonSecondaryText)',
-                  border: '1px solid var(--color-buttonSecondaryBorder)',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                  fontWeight: '500',
-                  transition: 'all 0.2s'
-                }}
-                onMouseEnter={(e) => {
-                  e.target.style.backgroundColor = 'var(--color-buttonSecondaryHover)';
-                }}
-                onMouseLeave={(e) => {
-                  e.target.style.backgroundColor = 'var(--color-buttonSecondary)';
-                  e.target.style.borderColor = 'var(--color-buttonSecondaryBorder)';
-                }}
-              >
-                Keep Editing
-              </button>
-              <button
-                onClick={handleConfirmDiscardChanges}
-                style={{
-                  padding: '10px 16px',
-                  backgroundColor: '#dc2626',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                  fontWeight: '500',
-                  transition: 'all 0.2s'
-                }}
-                onMouseEnter={(e) => {
-                  e.target.style.backgroundColor = '#b91c1c';
-                }}
-                onMouseLeave={(e) => {
-                  e.target.style.backgroundColor = '#dc2626';
-                }}
-              >
-                Discard Changes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={handleCancelDiscardChanges}>
+              Keep Editing
+            </Button>
+            <Button type="button" variant="destructive" onClick={handleConfirmDiscardChanges}>
+              Discard Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

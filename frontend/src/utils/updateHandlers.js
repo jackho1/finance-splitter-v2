@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { getApiUrl } from './apiUtils';
+import { toLocalDateString } from './dates';
 
 // ==========================================================
 // SHARED UTILITY FUNCTIONS FOR VALUE COMPARISON
@@ -27,12 +28,9 @@ export const normalizeValue = (value, fieldType = 'string') => {
       return isNaN(num) ? null : num;
     case 'date':
       if (!value) return null;
-      try {
-        const date = new Date(value);
-        return isNaN(date.getTime()) ? null : date.toISOString().split('T')[0];
-      } catch (e) {
-        return null;
-      }
+      // A bare date has no time zone; use it as is
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value) && toLocalDateString(value)) return value;
+      return toLocalDateString(value) || null;
     default:
       return typeof value === 'string' ? value.trim() || null : value;
   }
@@ -180,6 +178,8 @@ export const optimizedHandleUpdate = async (transactionId, field, editValue, tra
           document.body.removeChild(notification);
         }
       }, 3000);
+
+      return response.data;
     } else {
       // Handle case where server returned error in a structured way
       const errorMessage = response.data.error || response.data.errors?.join(', ') || 'Update failed';

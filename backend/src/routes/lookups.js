@@ -1,6 +1,6 @@
 const express = require('express');
 const { pool } = require('../db');
-const { asyncRoute, ok } = require('../helpers');
+const { asyncRoute, ok, parseUserId } = require('../helpers');
 
 const router = express.Router();
 
@@ -81,8 +81,18 @@ router.get('/bank-categories', asyncRoute(async (_req, res) => {
 /* Misc                                                                */
 /* ------------------------------------------------------------------ */
 
-router.get('/balance-subtraction', (_req, res) => {
-  res.json({ amount: parseFloat(process.env.SUBTRACTION || 0) });
-});
+/** Amount taken off the closing balance: the user's saved override, else SUBTRACTION from .env. */
+router.get('/balance-subtraction', asyncRoute(async (req, res) => {
+  const defaultAmount = parseFloat(process.env.SUBTRACTION) || 0;
+  const { rows } = await pool.query(
+    'SELECT * FROM personal_settings WHERE user_id = $1', [parseUserId(req.query.userId)],
+  );
+  const override = rows[0]?.balance_subtraction ?? null;
+  res.json({
+    amount: override === null ? defaultAmount : parseFloat(override),
+    default_amount: defaultAmount,
+    is_default: override === null,
+  });
+}));
 
 module.exports = router;

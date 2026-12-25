@@ -13,6 +13,8 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { saveTheme } from '@/utils/theme';
+import useTheme from '@/hooks/useTheme';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -37,50 +39,6 @@ const WIDTH_EXPANDED = 256;
 const WIDTH_COLLAPSED = 72;
 const WIDTH_HIDDEN = 0;
 const TRANSITION = 'width 280ms cubic-bezier(0.4, 0, 0.2, 1), border-color 280ms linear';
-
-function readStoredTheme() {
-  if (typeof window === 'undefined') return 'light';
-  return localStorage.getItem('theme') || 'light';
-}
-
-/**
- * Toggles the global theme the same way UserPreferencesContext already does:
- * swap the html.theme-{light|dark} class and persist the choice to localStorage.
- * This stays compatible with the existing theming pipeline so per-user accent
- * and runtime overrides continue to work.
- */
-function useThemeToggle() {
-  const [theme, setTheme] = React.useState(readStoredTheme);
-
-  const toggle = React.useCallback(() => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    try {
-      localStorage.setItem('theme', next);
-    } catch (err) {
-      /* ignore persistence errors */
-    }
-    const root = document.documentElement;
-    root.classList.remove('theme-light', 'theme-dark');
-    root.classList.add(`theme-${next}`);
-  }, [theme]);
-
-  // Keep in sync if another part of the app changes the theme.
-  React.useEffect(() => {
-    const observer = new MutationObserver(() => {
-      const root = document.documentElement;
-      if (root.classList.contains('theme-dark')) setTheme('dark');
-      else if (root.classList.contains('theme-light')) setTheme('light');
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  return { theme, toggle };
-}
 
 function SidebarItem({ to, label, icon: Icon, collapsed }) {
   const link = (
@@ -137,7 +95,8 @@ export function Sidebar({
   helpVisible,
   onToggleHelp,
 }) {
-  const { theme, toggle } = useThemeToggle();
+  const theme = useTheme();
+  const toggle = () => saveTheme(theme === 'dark' ? 'light' : 'dark');
 
   const targetWidth = hidden
     ? WIDTH_HIDDEN

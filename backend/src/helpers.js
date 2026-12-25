@@ -5,6 +5,7 @@
 const FIELD_TYPES = {
   amount: 'number',
   budget: 'number',
+  balance_subtraction: 'number',
   date: 'date',
   mark: 'boolean',
   has_split: 'boolean',
@@ -12,6 +13,15 @@ const FIELD_TYPES = {
 };
 
 const getFieldType = (field) => FIELD_TYPES[field] || 'string';
+
+/**
+ * YYYY-MM-DD of a Date in local time. Transaction dates are stored as local midnight,
+ * so toISOString() (UTC) would give the day before.
+ */
+function toLocalDateString(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 function normalizeValue(value, fieldType = 'string') {
   if (value === null || value === undefined || value === '') return null;
@@ -22,7 +32,9 @@ function normalizeValue(value, fieldType = 'string') {
     }
     case 'date': {
       const d = new Date(value);
-      return Number.isNaN(d.getTime()) ? null : d.toISOString().split('T')[0];
+      if (Number.isNaN(d.getTime())) return null;
+      // A bare date has no time zone; use it as is
+      return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : toLocalDateString(d);
     }
     case 'boolean':
       if (typeof value === 'boolean') return value;
@@ -193,15 +205,35 @@ function calculateSplitAllocations(totalAmount, splitType, users) {
   }
 }
 
+/**
+ * Re-divide `newAmount` between existing allocations, keeping each user's share.
+ * Equal splits stay equal; anything else keeps its current ratio (falling back to
+ * the stored percentages when the current amounts are all zero).
+ */
+function rescaleAllocations(allocations, newAmount) {
+  const equal = () => allocations.map(() => newAmount / allocations.length);
+  if (allocations.every((a) => a.split_type_code === 'equal')) return equal();
+
+  for (const field of ['amount', 'percentage']) {
+    const weights = allocations.map((a) => Math.abs(parseFloat(a[field])) || 0);
+    const total = weights.reduce((s, w) => s + w, 0);
+    if (total > 0) return weights.map((w) => (newAmount * w) / total);
+  }
+  return equal();
+}
+
+const badInput = (message) => Object.assign(new Error(message), { status: 400 });
+
 function validateSplitAllocations(allocations, totalAmount) {
   const totalAlloc = allocations.reduce((s, a) => s + Math.abs(a.amount), 0);
   const totalPct = allocations.reduce((s, a) => s + parseFloat(a.percentage), 0);
   const abs = Math.abs(totalAmount);
   if (Math.abs(totalAlloc - abs) > 0.01) {
-    throw new Error(`Split allocations total (${totalAlloc.toFixed(2)}) does not match transaction amount (${abs.toFixed(2)})`);
+    throw badInput(`Split allocations total (${totalAlloc.toFixed(2)}) does not match transaction amount (${abs.toFixed(2)})`);
   }
-  if (Math.abs(totalPct - 100) > 0.01) {
-    throw new Error(`Split percentages total (${totalPct.toFixed(2)}%) does not equal 100%`);
+  // Each percentage is rounded to 2 places, e.g. three equal shares add up to 99.99
+  if (Math.abs(totalPct - 100) > 0.01 * allocations.length) {
+    throw badInput(`Split percentages total (${totalPct.toFixed(2)}%) does not equal 100%`);
   }
 }
 
@@ -229,6 +261,7 @@ function buildBulkInsert(columns, rows) {
 
 module.exports = {
   getFieldType,
+  toLocalDateString,
   normalizeValue,
   valuesAreEqual,
   arraysAreEqual,
@@ -244,6 +277,7 @@ module.exports = {
   formatUserColors,
   groupAllocationsByTransaction,
   calculateSplitAllocations,
+  rescaleAllocations,
   validateSplitAllocations,
   buildSetClause,
   buildBulkInsert,

@@ -143,8 +143,8 @@ describe('App Utility Functions', () => {
       const now = new Date();
       const currentYear = now.getFullYear();
       
-      // Test December of current year vs January of next year
-      expect(isCurrentMonthCurrent(currentYear, 11)).toBe(false); // December is usually past
+      // Test December of last year vs January of next year
+      expect(isCurrentMonthCurrent(currentYear - 1, 11)).toBe(false); // December last year is past
       expect(isCurrentMonthCurrent(currentYear + 1, 0)).toBe(false); // January next year is future
     });
   });

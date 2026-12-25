@@ -3,7 +3,7 @@ const { pool, withTransaction, withClient } = require('../db');
 const {
   asyncRoute, ok, created, badRequest, notFound, parseUserId,
   resolveCategoryNameOrIdToId, buildCategoryNameMap,
-  valuesAreEqual, getFieldType, buildSetClause,
+  valuesAreEqual, normalizeValue, getFieldType, buildSetClause, toLocalDateString,
 } = require('../helpers');
 
 const router = express.Router();
@@ -35,7 +35,8 @@ router.post('/auto-distribution-rules', asyncRoute(async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO auto_distribution_rules (user_id, rule_name, amount, source_bucket, dest_bucket)
        VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [user_id, rule_name, amount, srcId, dstId],
+      // The bucket columns are NOT NULL; '' means "not chosen yet" and is skipped by /apply
+      [user_id, rule_name, normalizeValue(amount, 'number') ?? 0, srcId ?? '', dstId ?? ''],
     );
     return rows[0];
   });
@@ -55,8 +56,11 @@ router.put('/auto-distribution-rules/:id', asyncRoute(async (req, res) => {
     const validUpdates = {};
     for (const [k, v] of Object.entries(updates)) {
       if (!ALLOWED.includes(k)) continue;
+      if (k === 'amount' && normalizeValue(v, 'number') === null) {
+        throw Object.assign(new Error('Amount must be a valid number'), { status: 400 });
+      }
       if (k === 'source_bucket' || k === 'dest_bucket') {
-        const bucketId = await resolveCategoryNameOrIdToId(client, v, CAT_TABLE);
+        const bucketId = await resolveCategoryNameOrIdToId(client, v, CAT_TABLE) ?? '';
         if (!valuesAreEqual(current[k], bucketId)) validUpdates[k] = bucketId;
       } else if (!valuesAreEqual(current[k], v, getFieldType(k))) {
         validUpdates[k] = v;
@@ -104,7 +108,7 @@ router.post('/auto-distribution/apply', asyncRoute(async (req, res) => {
 
     const now = new Date();
     const monthYearStr = month_year || `${now.toLocaleString('default', { month: 'long' })} ${now.getFullYear()}`;
-    const today = now.toISOString().split('T')[0];
+    const today = toLocalDateString(now);
     const resolveName = (v) => nameMap.get(v) ?? nameMap.get(String(v)) ?? v;
 
     // Build bulk insert rows + track results

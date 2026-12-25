@@ -37,6 +37,7 @@ async function ensurePersonalSplitTables(client) {
       display_order INTEGER DEFAULT 0,
       is_active BOOLEAN DEFAULT true,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(user_id, group_name)
     )`);
   await client.query(`
@@ -50,6 +51,11 @@ async function ensurePersonalSplitTables(client) {
       FOREIGN KEY (personal_split_group_id) REFERENCES personal_split_groups(id) ON DELETE CASCADE
     )`);
   console.log('✅ Personal split tables ensured');
+}
+
+/** Per-user override for the SUBTRACTION value in .env (NULL = use the .env value). */
+async function ensureBalanceSubtractionColumn(client) {
+  await client.query('ALTER TABLE personal_settings ADD COLUMN IF NOT EXISTS balance_subtraction NUMERIC(12,2)');
 }
 
 async function ensureBudgetCategories(client) {
@@ -77,6 +83,7 @@ async function runMigrations() {
     await withClient(async (client) => {
       await ensureSplitColumns(client);
       await ensurePersonalSplitTables(client);
+      await ensureBalanceSubtractionColumn(client);
       await ensureBudgetCategories(client);
     });
   } catch (err) {

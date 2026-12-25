@@ -267,6 +267,11 @@ const formatDateDisplay = (dateString: string): string => {
   return `${day}${getOrdinalSuffix(day)} ${month}, ${year}`;
 };
 
+const getCurrentMonth = () => {
+  const now = new Date();
+  return { month: now.getMonth(), year: now.getFullYear() };
+};
+
 // Helper function to get category icon
 const getCategoryIcon = (category: string) => {
   return CATEGORY_ICONS[category as keyof typeof CATEGORY_ICONS] || HelpCircle;
@@ -399,9 +404,9 @@ const DateHeader = memo<{
     const isToday = date.toDateString() === today.toDateString();
     const isYesterday = date.toDateString() === yesterday.toDateString();
     
-    // Calculate days difference
-    const diffTime = today.getTime() - date.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    // Calculate days difference, midnight to midnight (rounded for daylight saving changes)
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((startOfDay(today) - startOfDay(date)) / (1000 * 60 * 60 * 24));
     
     // Format the main date (left side)
     const isCurrentYear = date.getFullYear() === today.getFullYear();
@@ -598,8 +603,8 @@ export default function FinanceDashboard() {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [selectedSegment, setSelectedSegment] = useState<SelectedSegment | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [currentYear] = useState(new Date().getFullYear());
-  const [displayMonth, setDisplayMonth] = useState(new Date().getMonth());
+  // Month and year change together, so that going back from January lands in last December
+  const [{ month: displayMonth, year: currentYear }, setDisplayDate] = useState(getCurrentMonth);
   const [lastPressTime, setLastPressTime] = useState<number>(0);
   
   // Swipe gesture state
@@ -788,6 +793,11 @@ export default function FinanceDashboard() {
         return false;
       }
       
+      // The bars are the months of the displayed year
+      if (!transaction.date || new Date(transaction.date).getFullYear() !== currentYear) {
+        return false;
+      }
+      
       // Skip positive transfer transactions (deposits)
       if (transaction.bank_category === "Transfer" && parseFloat(transaction.amount) > 0) {
         return false;
@@ -853,7 +863,7 @@ export default function FinanceDashboard() {
       });
     
     return result;
-  }, [transactions, categoryMappings, selectedUserFilters, sortOption, getTransactionLabel]);
+  }, [transactions, categoryMappings, currentYear, selectedUserFilters, sortOption, getTransactionLabel]);
   
   const filteredCategoryData = useMemo(() => {
     if (selectedCategories.length === 0 && selectedCategoryFilters.length === 0) return categoryData;
@@ -992,7 +1002,8 @@ export default function FinanceDashboard() {
       
       // Use the same category determination logic for consistency
       const category = getTransactionCategory(transaction, categoryMappings);
-      const amount = Math.abs(parseFloat(transaction.amount || '0'));
+      // Expenses are negative; refunds are positive and reduce the total
+      const amount = -parseFloat(transaction.amount || '0');
       const existing = totals.get(category) || { total: 0, color: '' };
       
       totals.set(category, {
@@ -1001,14 +1012,14 @@ export default function FinanceDashboard() {
       });
     });
     
-    const totalAmount = Array.from(totals.values()).reduce((sum, cat) => sum + cat.total, 0);
+    const totalAmount = Array.from(totals.values()).reduce((sum, cat) => sum + Math.max(0, cat.total), 0);
     
     const result = Array.from(totals.entries())
       .map(([category, data]) => ({
         category,
         total: data.total,
         color: data.color,
-        percentage: totalAmount > 0 ? (data.total / totalAmount) * 100 : 0
+        percentage: totalAmount > 0 ? (Math.max(0, data.total) / totalAmount) * 100 : 0
       }))
       .sort((a, b) => b.total - a.total);
     
@@ -1105,6 +1116,9 @@ export default function FinanceDashboard() {
       // Refresh transactions to get updated data
       await fetchTransactions();
       
+      // The open details sheet holds its own copy
+      setSelectedTransaction(prev => (prev && prev.id === transactionId ? { ...prev, mark: isPaid } : prev));
+      
       // Show success notification
       showNotification(
         `Transaction ${isPaid ? 'marked as paid' : 'unmarked'} successfully`,
@@ -1155,10 +1169,10 @@ export default function FinanceDashboard() {
       const data = await response.json();
       
       if (data.success) {
-        // Show success notification
+        // Green with the number of new transactions, red when there were none
         showNotification(
           data.message || 'Bank feeds refreshed successfully!',
-          'success',
+          data.new_count === 0 ? 'error' : 'success',
           4000
         );
         
@@ -1182,11 +1196,7 @@ export default function FinanceDashboard() {
         5000
       );
     } finally {
-      // Note: isRefreshing is set to false in fetchTransactions, so no need to set it here
-      // unless fetchTransactions wasn't called due to an error
-      if (isRefreshing) {
-        setIsRefreshing(false);
-      }
+      setIsRefreshing(false);
     }
   }, [showNotification, fetchTransactions]);
   
@@ -1528,7 +1538,7 @@ export default function FinanceDashboard() {
       // Compare current label with original computed label
       const originalLabel = getTransactionLabel(selectedTransaction);
       const newLabel = editedTransaction.label || '';
-      const labelChanged = originalLabel !== newLabel;
+      const labelChanged = (originalLabel || '') !== newLabel; // null and '' both mean unlabelled
       
       // Handle standard field updates (excluding label which needs special handling)
       const allowedFields = ['date', 'description', 'amount', 'bank_category', 'mark'];
@@ -1621,12 +1631,9 @@ export default function FinanceDashboard() {
   }, [selectedTransaction, toggleTransactionMark]);
   
   const navigateMonth = useCallback((direction: 'prev' | 'next') => {
-    setDisplayMonth(prev => {
-      if (direction === 'prev') {
-        return prev === 0 ? 11 : prev - 1;
-      } else {
-        return prev === 11 ? 0 : prev + 1;
-      }
+    setDisplayDate(prev => {
+      const target = new Date(prev.year, prev.month + (direction === 'prev' ? -1 : 1), 1);
+      return { month: target.getMonth(), year: target.getFullYear() };
     });
   }, []);
 
@@ -1706,8 +1713,7 @@ export default function FinanceDashboard() {
     
     if (now - lastPressTime < DOUBLE_PRESS_DELAY) {
       // Double press detected - navigate to current month
-      const currentMonth = new Date().getMonth();
-      setDisplayMonth(currentMonth);
+      setDisplayDate(getCurrentMonth());
       
       // Add haptic feedback for double press
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -2163,7 +2169,7 @@ export default function FinanceDashboard() {
                   {cat.category}
                 </Text>
                 <Text style={[styles.categoryAmount, { color: cat.color }]}>
-                  ${cat.total.toFixed(0)}
+                  {cat.total < 0 ? '-' : ''}${Math.abs(cat.total).toFixed(0)}
                 </Text>
                 <Text style={[styles.categoryPercent, { color: isDark ? '#666' : '#999' }]}>
                   {cat.percentage.toFixed(0)}%

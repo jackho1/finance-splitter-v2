@@ -32,6 +32,7 @@ import {
 // Import utility functions
 
 import { applyFilters } from './utils/filterTransactions';
+import { DateFilterDropdown } from './components/DateFilterDropdown';
 import { groupSplitTransactions } from './utils/transactionGrouping';
 import { 
   optimizedHandleUpdate, 
@@ -43,6 +44,8 @@ import { getApiUrl, getApiUrlWithParams } from './utils/apiUtils';
 import { updateUserColorStyles, updateUserTotalColors, setUserPreferencesCache } from './utils/userColorStyles';
 import { getTransactionLabel, getUserTotalFromAllocations, calculateTotalsFromAllocations } from './utils/calculateTotals';
 import { getLabelFilterOptions, getLabelDropdownOptions } from './utils/getLabelFilterOptions';
+import { toLocalDateString } from './utils/dates';
+import { roundToCents, sumAmounts } from './utils/money';
 
 import './theme.css';
 import './ModernTables.css';
@@ -272,134 +275,6 @@ const TableDropdownMenu = ({
   );
 };
 
-// Specialized date filter dropdown component
-const DateFilterDropdown = ({ 
-  isActive, 
-  dateFilter,
-  onChange,
-  onClear,
-  dateRange,
-  width = '220px',
-}) => {
-  // Stop clicks from propagating and closing the dropdown
-  const handleClick = (e) => e.stopPropagation();
-  
-  if (!isActive) return null;
-  
-  return (
-    <div 
-      className="filter-dropdown"
-      onClick={handleClick}
-      style={{
-        position: 'absolute',
-        top: '100%',
-        zIndex: 1000,
-        background: 'var(--color-backgroundElevated)',
-        border: '1px solid var(--color-border)',
-        borderRadius: '6px',
-        boxShadow: '0 4px 12px var(--color-shadow)',
-        width: width,
-        marginTop: '5px',
-        padding: '12px',
-      }}
-    >
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{ 
-          display: 'block', 
-          fontSize: '12px', 
-          fontWeight: '500', 
-          color: 'var(--color-text)', 
-          marginBottom: '4px' 
-        }}>
-          From:
-        </label>
-        <input 
-          type="date" 
-          name="startDate"
-          value={dateFilter.startDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{ 
-          display: 'block', 
-          fontSize: '12px', 
-          fontWeight: '500', 
-          color: 'var(--color-text)', 
-          marginBottom: '4px' 
-        }}>
-          To:
-        </label>
-        <input 
-          type="date" 
-          name="endDate"
-          value={dateFilter.endDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      {(dateFilter.startDate || dateFilter.endDate) && (
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'flex-end', 
-          paddingTop: '8px',
-          borderTop: '1px solid var(--color-border)'
-        }}>
-          <button 
-            onClick={(e) => {
-              e.stopPropagation();
-              onClear();
-            }}
-            style={{ 
-              padding: '4px 8px',
-              backgroundColor: 'transparent',
-              color: 'var(--color-textSecondary)',
-              border: '1px solid var(--color-borderSecondary)',
-              borderRadius: '4px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.target.style.backgroundColor = 'var(--color-backgroundHover)';
-              e.target.style.color = 'var(--color-text)';
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.backgroundColor = 'transparent';
-              e.target.style.color = 'var(--color-textSecondary)';
-            }}
-          >
-            Clear
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
-
 // Sortable header component
 const SortableHeader = ({ column, sortBy, onSort, children, hasFilter = false, onFilterToggle, isFilterActive }) => {
   const isActive = sortBy.startsWith(column);
@@ -536,13 +411,14 @@ const AppContent = () => {
   const [dateFilter, setDateFilter] = useState({ startDate: '', endDate: '' });
   const [bankCategoryFilter, setBankCategoryFilter] = useState([]);
   const [labelFilter, setLabelFilter] = useState([]);
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [availableBankCategories, setAvailableBankCategories] = useState([]);
   const filterPopupRef = useRef(null);
   
   // Add new transaction state
   const [isAddingTransaction, setIsAddingTransaction] = useState(false);
   const [newTransaction, setNewTransaction] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDateString(),
     description: '',
     amount: '',
     bank_category: '',
@@ -935,7 +811,7 @@ const AppContent = () => {
       if (response.data.success) {
         // Show success notification
         const notification = document.createElement('div');
-        notification.textContent = 'Bank feeds refreshed successfully!';
+        notification.textContent = response.data.message || 'Bank feeds refreshed successfully!';
         notification.style.position = 'fixed';
         notification.style.top = '20px';
         notification.style.right = '20px';
@@ -956,38 +832,6 @@ const AppContent = () => {
         // Refresh the transactions data
         const transactionsResponse = await axios.get(getApiUrl('/transactions'));
         setTransactions(transactionsResponse.data);
-        
-        // Reapply filters to new data
-        let filtered = applyFilters(transactionsResponse.data, {
-          dateFilter,
-          bankCategoryFilter,
-          labelFilter,
-          sortBy: filters.sortBy
-        });
-        
-        if (categoryFilter.length > 0) {
-          filtered = filtered.filter(transaction => {
-            const category = transaction.category;  // Use direct category field
-            if (categoryFilter.includes(null) && category === null) {
-              return true;
-            }
-            return categoryFilter.includes(category);
-          });
-        }
-        
-        setAllFilteredTransactions(filtered);
-        
-        // Apply month filtering for table view
-        let tableFiltered = filtered;
-        if (!dateFilter.startDate && !dateFilter.endDate) {
-          tableFiltered = filtered.filter(transaction => {
-            const date = new Date(transaction.date);
-            return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-          });
-        }
-        
-        setFilteredTransactions(tableFiltered);
-        
       } else {
         // Show error notification
         const notification = document.createElement('div');
@@ -1043,6 +887,7 @@ const AppContent = () => {
       dateFilter,
       bankCategoryFilter,
       labelFilter,
+      unpaidOnly,
       sortBy: filters.sortBy
     }, (transaction) => getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading));
 
@@ -1088,6 +933,7 @@ const AppContent = () => {
     dateFilter, 
     bankCategoryFilter, 
     labelFilter, 
+    unpaidOnly,
     categoryFilter, 
     currentMonth,
     currentYear,
@@ -1332,9 +1178,9 @@ const AppContent = () => {
     setFilters(prev => ({ ...prev, sortBy: newSort }));
   };
   
-  const handleDateFilterChange = (e) => {
-    const { name, value } = e.target;
-    setDateFilter(prev => ({ ...prev, [name]: value }));
+  const handleDateFilterApply = (nextDateFilter) => {
+    setDateFilter(nextDateFilter);
+    setActiveFilterColumn(null);
   };
   
   const handleBankCategoryFilterChange = (category) => {
@@ -1376,6 +1222,7 @@ const AppContent = () => {
     setDateFilter({ startDate: '', endDate: '' });
     setBankCategoryFilter([]);
     setLabelFilter([]);
+    setUnpaidOnly(false);
     setCategoryFilter([]);
     setActiveFilterColumn(null);
   };
@@ -1394,8 +1241,8 @@ const AppContent = () => {
     });
     
     return {
-      min: minDate.toISOString().split('T')[0],
-      max: maxDate.toISOString().split('T')[0]
+      min: toLocalDateString(minDate),
+      max: toLocalDateString(maxDate)
     };
   };
   
@@ -1728,13 +1575,30 @@ const AppContent = () => {
     }
   };
 
+  // What the cell editor starts with: the value as shown in the table
+  const getEditValue = (transaction, field) => {
+    if (field === 'label') {
+      return getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading) || '';
+    }
+    if (field === 'date') {
+      return transaction.date ? toLocalDateString(transaction.date) : '';
+    }
+    return transaction[field] || '';
+  };
+
   const handleUpdate = async (transactionId, field) => {
     // Special handling for label field - use new split configuration system
     if (field === 'label') {
+      // Leaving the editor without a new choice must not touch the split
+      const transaction = transactions.find(t => t.id === transactionId);
+      if (transaction && (editValue || '') === getEditValue(transaction, 'label')) {
+        setEditCell(null);
+        return;
+      }
       await handleSplitConfigUpdate(transactionId, editValue);
     } else {
       // For all other fields, use the existing optimized update handler
-      await optimizedHandleUpdate(
+      const result = await optimizedHandleUpdate(
         transactionId,
         field,
         editValue,
@@ -1745,57 +1609,10 @@ const AppContent = () => {
         setIsUpdating
       );
 
-      // BUG FIX: When the amount changes, split allocations become stale because
-      // getUserTotalFromAllocations reads per-user amounts from splitAllocations state
-      // (not transaction.amount). Re-submit the existing split config so the backend
-      // recalculates allocation amounts against the new transaction amount, and sync
-      // the result into local state so the summary totals update immediately.
-      if (field === 'amount' && splitAllocations && splitAllocations[transactionId]) {
-        const existingAllocations = splitAllocations[transactionId];
-        if (Array.isArray(existingAllocations) && existingAllocations.length > 0) {
-          try {
-            const splitTypeCode = existingAllocations[0].split_type_code || 'equal';
-
-            // Rebuild the users payload from cached allocations. For percentage/fixed
-            // splits, pass the stored percentage so the backend preserves the same
-            // ratios against the new amount (fixed amounts would no longer sum correctly).
-            const splitUsers = existingAllocations.map(a => {
-              const u = { id: a.user_id };
-              if (splitTypeCode !== 'equal' && a.percentage != null) {
-                u.percentage = parseFloat(a.percentage);
-              }
-              return u;
-            });
-
-            const recalcResponse = await axios.put(
-              getApiUrl(`/transactions/${transactionId}/split-config`),
-              {
-                transaction_type: 'shared',
-                split_type_code: splitTypeCode === 'fixed' ? 'percentage' : splitTypeCode,
-                users: splitUsers
-              }
-            );
-
-            if (recalcResponse.data.success) {
-              const { allocations, split_type } = recalcResponse.data.data;
-              // Enrich with split_type_code so getTransactionLabel and subsequent
-              // amount edits can read it (matches initial-data shape).
-              const enrichedAllocations = allocations.map(a => ({
-                ...a,
-                amount: parseFloat(a.amount),
-                split_type_code: split_type?.code,
-                split_type_label: split_type?.label
-              }));
-              setSplitAllocations(prev => ({
-                ...prev,
-                [transactionId]: enrichedAllocations
-              }));
-            }
-          } catch (recalcErr) {
-            console.error('Failed to recalculate split allocations after amount update:', recalcErr);
-            showErrorNotification('Amount saved, but split totals may be out of sync. Please re-select the label to refresh.');
-          }
-        }
+      // Totals are summed from the split allocations, which the backend re-divides
+      // whenever the amount changes.
+      if (result?.allocations) {
+        setSplitAllocations(prev => ({ ...prev, [transactionId]: result.allocations }));
       }
     }
   };
@@ -1965,7 +1782,7 @@ const AppContent = () => {
     return (
       <div 
           className={isInEditMode ? '' : 'cell-content editable-cell'}
-          onDoubleClick={isInEditMode ? undefined : () => handleDoubleClick(transaction.id, field, transaction[field] || '')}
+          onDoubleClick={isInEditMode ? undefined : () => handleDoubleClick(transaction.id, field, getEditValue(transaction, field))}
           style={{
             pointerEvents: isInEditMode ? 'none' : 'auto',
             position: 'relative',
@@ -2073,7 +1890,7 @@ const AppContent = () => {
 
   const resetNewTransactionForm = () => {
     setNewTransaction({
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateString(),
       description: '',
       amount: '',
       bank_category: '',
@@ -2263,6 +2080,7 @@ const AppContent = () => {
     setCategoryFilter([]);
     setBankCategoryFilter([]);
     setLabelFilter([]);
+    setUnpaidOnly(false);
     
     // Set the category filter directly to the clicked category
     setCategoryFilter([category]);
@@ -2330,7 +2148,8 @@ const AppContent = () => {
     else if (transaction.split_from_id) {
       const originalTransaction = transactions.find(t => t.id === transaction.split_from_id);
       const allSplits = transactions.filter(t => t.split_from_id === transaction.split_from_id);
-      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)];
+      // The original can be missing if it was deleted
+      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)].filter(Boolean);
     }
     return [];
   };
@@ -2415,7 +2234,7 @@ const AppContent = () => {
                 <DateFilterDropdown
                   isActive={activeFilterColumn === 'date'}
                   dateFilter={dateFilter}
-                  onChange={handleDateFilterChange}
+                  onApply={handleDateFilterApply}
                   onClear={() => setDateFilter({ startDate: '', endDate: '' })}
                   dateRange={dateRange}
                 />
@@ -2803,9 +2622,11 @@ const AppContent = () => {
     const transactionCount = filteredTransactions.length;
     
     return (
+      // Always light: the image is meant for sharing and its text colors are fixed
       <div ref={screenGrabRef} style={{
         padding: '10px',
-        backgroundColor: 'var(--color-backgroundSecondary)',
+        backgroundColor: '#ffffff',
+        color: '#2c3e50',
         maxWidth: '500px',
         margin: '0 auto',
         fontFamily: 'Arial, sans-serif'
@@ -2828,12 +2649,12 @@ const AppContent = () => {
             borderRadius: '4px',
             backgroundColor: (() => {
               const label = getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading);
-              const userColors = getUserTotalColors(label);
+              const userColors = getDynamicUserTotalColors(label);
               return userColors ? userColors.bg : '#f8f9fa';
             })(),
             borderLeft: `3px solid ${(() => {
               const label = getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading);
-              const userColors = getUserTotalColors(label);
+              const userColors = getDynamicUserTotalColors(label);
               return userColors ? userColors.border : '#d1d1d1';
             })()}`,
             fontSize: '13px',
@@ -2913,7 +2734,7 @@ const AppContent = () => {
                     color: '#7f8c8d'
                   }}>
                     <span>{transaction.bank_category || 'No Cat'}</span>
-                    <span>{transaction.label || 'No Label'}</span>
+                    <span>{getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading) || 'No Label'}</span>
                   </div>
                 </div>
               </div>
@@ -2982,13 +2803,21 @@ const AppContent = () => {
   };
 
   // Split Transaction Handlers
+  // Splits start with the original's label so they stay in the totals by default.
+  // Custom splits ("Jack +1") have no matching option and start unlabelled.
+  const getDefaultSplitLabel = (transaction) => {
+    if (!transaction) return '';
+    const label = getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading) || transaction.label;
+    return getLabelDropdownOptions().some(option => option.value === label) ? label : '';
+  };
+
   const handleSplitTransaction = (transaction) => {
     setTransactionToSplit(transaction);
     setSplitTransactions([{
       description: '',
       amount: '',
       bank_category: transaction.bank_category || '',
-      label: transaction.label || ''
+      label: getDefaultSplitLabel(transaction)
     }]);
     setIsSplitting(true);
   };
@@ -3008,8 +2837,8 @@ const AppContent = () => {
     setSplitTransactions(prev => [...prev, {
       description: '',
       amount: '',
-      bank_category: transactionToSplit ? transactionToSplit.bank_category : '',
-      label: transactionToSplit ? transactionToSplit.label : ''
+      bank_category: transactionToSplit?.bank_category || '',
+      label: getDefaultSplitLabel(transactionToSplit)
     }]);
   };
 
@@ -3027,7 +2856,7 @@ const AppContent = () => {
       return sum + (parseFloat(split.amount) || 0);
     }, 0);
     
-    return originalAmount - splitTotal;
+    return roundToCents(originalAmount - splitTotal);
   };
 
   const handleSaveSplit = async () => {
@@ -3041,9 +2870,7 @@ const AppContent = () => {
       return;
     }
     
-    const totalSplitAmount = splitTransactions.reduce((sum, split) => 
-      sum + parseFloat(split.amount || 0), 0
-    );
+    const totalSplitAmount = sumAmounts(splitTransactions);
     
     const originalAmount = parseFloat(transactionToSplit.amount) || 0;
     
@@ -3103,14 +2930,12 @@ const AppContent = () => {
         const transactionsResponse = await axios.get(getApiUrl('/transactions'));
         setTransactions(transactionsResponse.data);
         
-        // Find the newly created split transactions (they have split_from_id = originalTransactionId)
-        // Sort by ID descending to get the most recent ones first, then take only the number we just created
-        const allSplitTransactions = transactionsResponse.data
-          .filter(t => t.split_from_id === transactionToSplit.id)
-          .sort((a, b) => b.id - a.id); // Sort by ID descending (highest/newest first)
-        
-        // Take only the number of transactions we just created (they should be the newest ones)
-        const newSplitTransactions = allSplitTransactions.slice(0, splitTransactions.length);
+        // The original now covers a smaller amount, so its allocations changed too.
+        // New transactions come back in the same order as splitTransactions.
+        const { allocations, splitTransactions: newSplitTransactions } = response.data.data;
+        if (allocations) {
+          setSplitAllocations(prev => ({ ...prev, [transactionToSplit.id]: allocations }));
+        }
         
         // Create split configurations for each split transaction that had a label
         const splitConfigPromises = splitTransactions.map(async (split, index) => {
@@ -3143,47 +2968,12 @@ const AppContent = () => {
           bank_category: '',
           label: ''
         }]);
-        
-        // Reapply filters to new data
-        let filtered = applyFilters(transactionsResponse.data, {
-          dateFilter,
-          bankCategoryFilter,
-          labelFilter,
-          sortBy: filters.sortBy
-        });
-
-        // Apply additional category filtering if needed
-        if (categoryFilter.length > 0) {
-          filtered = filtered.filter(transaction => {
-            const category = transaction.category;  // Use direct category field
-            if (categoryFilter.includes(null) && category === null) {
-              return true;
-            }
-            return categoryFilter.includes(category);
-          });
-        }
-        
-        // Store the filtered transactions without month filter for the chart
-        setAllFilteredTransactions(filtered);
-        
-        // Apply month filtering for the table view ONLY if no date filter is active
-        let tableFiltered = filtered;
-        
-        // Only apply month filter if there's no date range filter
-        if (!dateFilter.startDate && !dateFilter.endDate) {
-          tableFiltered = filtered.filter(transaction => {
-            const date = new Date(transaction.date);
-            return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-          });
-        }
-
-        setFilteredTransactions(tableFiltered);
       } else {
         showErrorNotification(response.data.error || 'Failed to split transaction');
       }
     } catch (error) {
       console.error('Error splitting transaction:', error);
-      showErrorNotification('Failed to split transaction. Please try again.');
+      showErrorNotification(error.response?.data?.error || 'Failed to split transaction. Please try again.');
     } finally {
       setIsSavingSplit(false);
     }
@@ -4015,7 +3805,7 @@ const AppContent = () => {
 
           <div>
             {/* Active filters display */}
-            {(dateFilter.startDate || dateFilter.endDate ||bankCategoryFilter.length > 0 || labelFilter.length > 0 || categoryFilter.length > 0) && (
+            {(dateFilter.startDate || dateFilter.endDate || bankCategoryFilter.length > 0 || labelFilter.length > 0 || categoryFilter.length > 0 || unpaidOnly) && (
               <div style={{ 
                 margin: '10px 0', 
                 padding: '12px', 
@@ -4050,7 +3840,7 @@ const AppContent = () => {
                          fontWeight: '500',
                          border: '1px solid #bbf7d0'
                        }}>
-                         🏷️ Bank: {bankCategoryFilter.slice(0, 3).join(', ')}{bankCategoryFilter.length > 3 ? ` +${bankCategoryFilter.length - 3} more` : ''}
+                         🏷️ Bank: {bankCategoryFilter.slice(0, 3).map(cat => cat || '(empty)').join(', ')}{bankCategoryFilter.length > 3 ? ` +${bankCategoryFilter.length - 3} more` : ''}
                        </span>
                      )}
                                          {categoryFilter.length > 0 && (
@@ -4076,9 +3866,22 @@ const AppContent = () => {
                          fontWeight: '500',
                          border: '1px solid #f9a8d4'
                        }}>
-                         👤 Labels: {labelFilter.slice(0, 3).join(', ')}{labelFilter.length > 3 ? ` +${labelFilter.length - 3} more` : ''}
+                         👤 Labels: {labelFilter.slice(0, 3).map(label => label || '(empty)').join(', ')}{labelFilter.length > 3 ? ` +${labelFilter.length - 3} more` : ''}
                        </span>
                      )}
+                    {unpaidOnly && (
+                      <span style={{ 
+                        backgroundColor: '#ede9fe',
+                        color: '#5b21b6',
+                        padding: '4px 8px',
+                        borderRadius: '4px',
+                        fontSize: '12px',
+                        fontWeight: '500',
+                        border: '1px solid #ddd6fe'
+                      }}>
+                        💸 Unpaid only
+                      </span>
+                    )}
                     <span style={{ 
                       fontSize: '13px', 
                       color: '#4b5563',
@@ -4324,6 +4127,26 @@ const AppContent = () => {
             </div>
             
             <div className="table-navigation-right">
+              <button
+                type="button"
+                onClick={() => setUnpaidOnly(prev => !prev)}
+                aria-pressed={unpaidOnly}
+                title={unpaidOnly ? 'Show paid and unpaid transactions' : 'Show only transactions not marked as paid'}
+                className="modern-button"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  backgroundColor: unpaidOnly ? 'var(--color-infoLight)' : 'var(--color-buttonSecondary)',
+                  color: unpaidOnly ? 'var(--color-info)' : 'var(--color-buttonSecondaryText)'
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
+                </svg>
+                Unpaid only
+              </button>
+
               <button 
                 onClick={refreshBankFeeds}
                 disabled={isRefreshing}
@@ -4910,7 +4733,7 @@ const AppContent = () => {
                             🏷️ {transactionToSplit.bank_category}
                           </span>
                         )}
-                        {transactionToSplit.label && (
+                        {getEditValue(transactionToSplit, 'label') && (
                           <span style={{
                             padding: '4px 8px',
                             backgroundColor: 'var(--color-warningLight)',
@@ -4920,7 +4743,7 @@ const AppContent = () => {
                             fontWeight: '500',
                             border: '1px solid var(--color-warning)'
                           }}>
-                            👤 {transactionToSplit.label}
+                            👤 {getEditValue(transactionToSplit, 'label')}
                           </span>
                         )}
                       </div>

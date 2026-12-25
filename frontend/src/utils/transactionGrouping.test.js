@@ -32,6 +32,23 @@ describe('groupSplitTransactions', () => {
     });
   });
 
+  describe('Splits of splits', () => {
+    const original = createTransaction(900, 'Original', -10, '2024-01-01', true);
+    const split = createTransaction(10, 'Split', -5, '2024-01-01', true, 900);
+    const splitAgain = createTransaction(11, 'Split again', -2, '2024-01-01', false, 10);
+
+    test.each([
+      ['original first', [original, splitAgain, split]],
+      ['splits first', [splitAgain, split, original]],
+    ])('should keep every row and list each under the one it came from (%s)', (_, transactions) => {
+      expect(groupSplitTransactions(transactions).map(t => t.id)).toEqual([900, 10, 11]);
+    });
+
+    test('should list a split on its own when its original is filtered out', () => {
+      expect(groupSplitTransactions([splitAgain, original]).map(t => t.id)).toEqual([11, 900]);
+    });
+  });
+
   describe('Split transaction grouping', () => {
     test('should group original transaction with its splits', () => {
       const originalTransaction = createTransaction(1, 'Original Transaction', -300, '2024-01-01', true);

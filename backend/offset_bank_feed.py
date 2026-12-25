@@ -6,6 +6,7 @@ Inherits from BaseBankFeed with minimal customization needed.
 """
 
 import os
+import sys
 from typing import Dict, Optional, Any
 from base_bank_feed import BaseBankFeed, BankFeedFactory, ACCOUNT_CONFIGS
 from logging_config import get_logger
@@ -53,7 +54,7 @@ def main():
     
     if not config['account_id']:
         logger.error("❌ Error: OFFSET_ID environment variable not set")
-        return
+        sys.exit(1)
     
     # Create and run the bank feed
     bank_feed = BankFeedFactory.create_bank_feed(config, OffsetBankFeed)

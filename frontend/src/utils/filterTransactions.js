@@ -94,6 +94,15 @@ export const filterByLabel = (transactions, labelFilter, getTransactionLabel) =>
 };
 
 /**
+ * Keep only transactions that have not been marked as paid
+ * @param {Array} transactions - Original transactions array
+ * @param {boolean} unpaidOnly - Whether the filter is switched on
+ * @returns {Array} - Filtered transactions
+ */
+export const filterByUnpaid = (transactions, unpaidOnly) =>
+  unpaidOnly ? transactions.filter(transaction => !transaction.mark) : transactions;
+
+/**
  * Sort transactions by date, then by ID for same date transactions
  * @param {Array} transactions - Original transactions array
  * @param {string} sortDirection - Sorting direction ('asc' or 'desc')
@@ -185,12 +194,19 @@ export const sortByBankCategory = (transactions, sortDirection) => {
  * Sort transactions by label
  * @param {Array} transactions - Original transactions array
  * @param {string} sortDirection - Sorting direction ('asc' or 'desc')
+ * @param {Function} getTransactionLabel - Optional function to get dynamic labels
  * @returns {Array} - Sorted transactions
  */
-export const sortByLabel = (transactions, sortDirection) => {
+export const sortByLabel = (transactions, sortDirection, getTransactionLabel) => {
+  // Sort on the label shown in the table; `transaction.label` is only the legacy column
+  const labels = new Map(transactions.map(transaction => [
+    transaction,
+    ((getTransactionLabel && getTransactionLabel(transaction)) || transaction.label || '').toLowerCase()
+  ]));
+  
   return [...transactions].sort((a, b) => {
-    const labelA = (a.label || '').toLowerCase();
-    const labelB = (b.label || '').toLowerCase();
+    const labelA = labels.get(a);
+    const labelB = labels.get(b);
     
     // If one is empty and the other isn't
     if (!labelA && labelB) return sortDirection === 'asc' ? 1 : -1;
@@ -234,7 +250,7 @@ export const sortByCategory = (transactions, sortDirection) => {
  * @returns {Array} - Filtered and sorted transactions
  */
 export const applyFilters = (transactions, filters, getTransactionLabel) => {
-  const { dateFilter = {}, bankCategoryFilter = [], labelFilter = [], sortBy } = filters;
+  const { dateFilter = {}, bankCategoryFilter = [], labelFilter = [], unpaidOnly = false, sortBy } = filters;
   
   let filtered = [...transactions];
   
@@ -246,6 +262,9 @@ export const applyFilters = (transactions, filters, getTransactionLabel) => {
   
   // Apply label filter with dynamic label support
   filtered = filterByLabel(filtered, labelFilter, getTransactionLabel);
+  
+  // Apply unpaid-only filter
+  filtered = filterByUnpaid(filtered, unpaidOnly);
   
   // Apply sorting
   if (sortBy) {
@@ -265,7 +284,7 @@ export const applyFilters = (transactions, filters, getTransactionLabel) => {
         filtered = sortByBankCategory(filtered, direction);
         break;
       case 'label':
-        filtered = sortByLabel(filtered, direction);
+        filtered = sortByLabel(filtered, direction, getTransactionLabel);
         break;
       case 'category':
         filtered = sortByCategory(filtered, direction);

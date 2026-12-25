@@ -11,6 +11,7 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import cursor as psycopg2_cursor
 import os
+import sys
 from dotenv import load_dotenv
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any, Tuple
@@ -67,6 +68,9 @@ class BaseBankFeed(ABC):
         
         # Fields that should be preserved from database
         self.preserve_fields = config.get('preserve_fields', [])
+        
+        # Set when the API could not be read completely, so run() can report it
+        self.fetch_error: Optional[str] = None
     
     def fetch_transactions(self, start_date: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -97,7 +101,7 @@ class BaseBankFeed(ABC):
             self.logger.info(f"Fetching {self.account_name} transactions from PocketSmith API - Page {page}...")
             
             try:
-                response = requests.get(url, headers=headers, params=params)
+                response = requests.get(url, headers=headers, params=params, timeout=30)
                 
                 if response.status_code == 200:
                     transactions = response.json()
@@ -113,17 +117,19 @@ class BaseBankFeed(ABC):
                             all_transactions.append(processed_tx)
                     
                     page += 1
-                elif response.status_code == 404 and page > 1:
-                    # This is likely just the end of pagination
+                elif page > 1 and (response.status_code == 404 or 'out of bounds' in response.text):
+                    # PocketSmith answers 400 "Requested page is out of bounds" past the last page
                     self.logger.info(f"✅ Reached end of transactions at page {page}")
                     break
                 else:
                     # This is an actual error
-                    self.logger.warning(f"⚠️  API request failed with status {response.status_code}: {response.text}")
+                    self.fetch_error = f"API request failed with status {response.status_code}: {response.text}"
+                    self.logger.error(f"❌ {self.fetch_error}")
                     break
                 
             except requests.RequestException as e:
-                self.logger.error(f"❌ Error fetching transactions: {e}")
+                self.fetch_error = f"Error fetching transactions: {e}"
+                self.logger.error(f"❌ {self.fetch_error}")
                 break
         
         return all_transactions
@@ -219,20 +225,31 @@ class BaseBankFeed(ABC):
             ON CONFLICT (id) DO UPDATE SET
                 {update_set}
             WHERE {where_clause}
+            RETURNING (xmax = 0) AS is_new
         """
         
         return query, field_names
     
-    def insert_transactions(self, transactions: List[Dict[str, Any]]) -> None:
+    def before_insert(self, cursor: psycopg2_cursor, transactions: List[Dict[str, Any]]) -> None:
+        """
+        Override this method to prepare the database (in the same transaction as the insert).
+        """
+    
+    def insert_transactions(self, transactions: List[Dict[str, Any]]) -> int:
         """
         Insert or update transactions in the database.
         
         Args:
             transactions: List of processed transactions to insert/update
+            
+        Returns:
+            Number of transactions that were not in the database before
         """
+        new_count = 0
         try:
             with psycopg2.connect(**self.db_config) as conn:
                 with conn.cursor() as cursor:
+                    self.before_insert(cursor, transactions)
                     query, field_names = self.build_upsert_query()
                     
                     for tx in transactions:
@@ -247,6 +264,9 @@ class BaseBankFeed(ABC):
                                 values.append(default_value)
                         
                         cursor.execute(query, values)
+                        row = cursor.fetchone()  # None when nothing had to change
+                        if row and row[0]:
+                            new_count += 1
                     
                     conn.commit()
                     
@@ -256,6 +276,8 @@ class BaseBankFeed(ABC):
         except Exception as e:
             self.logger.error(f"❌ Error inserting/updating transactions: {e}")
             raise
+        
+        return new_count
     
     def log_statistics(self, cursor: psycopg2_cursor, transaction_ids: List[str]) -> None:
         """
@@ -322,16 +344,22 @@ class BaseBankFeed(ABC):
         transactions = self.fetch_transactions(start_date)
         self.logger.info(f"📥 Fetched {len(transactions)} transactions from PocketSmith API")
         
-        if not transactions:
+        new_count = 0
+        if transactions:
+            # Perform additional processing if specified
+            if self.additional_processing:
+                transactions = self.additional_transaction_processing(transactions)
+            
+            # Insert/update transactions in database
+            new_count = self.insert_transactions(transactions)
+        elif not self.fetch_error:
             self.logger.info("ℹ️  No transactions found for the specified date range.")
-            return
         
-        # Perform additional processing if specified
-        if self.additional_processing:
-            transactions = self.additional_transaction_processing(transactions)
+        # Read by the backend (src/routes/bankFeeds.js); the log lines go to stderr
+        print(f"NEW_TRANSACTIONS={new_count}")
         
-        # Insert/update transactions in database
-        self.insert_transactions(transactions)
+        if self.fetch_error:
+            sys.exit(1)
     
     def additional_transaction_processing(self, transactions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
