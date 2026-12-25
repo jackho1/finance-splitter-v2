@@ -84,7 +84,9 @@ export const getLabelFilterOptions = (users, splitAllocations, transactions) => 
 };
 
 // Helper function to get label dropdown options for forms (returns {value, label} objects)
-export const getLabelDropdownOptions = (users) => {
+// Pass the current label when editing: one that is no longer offered (an uneven split, an inactive
+// user) must be in the list, or the dropdown shows "None" and choosing "None" does nothing.
+export const getLabelDropdownOptions = (users, currentLabel = '') => {
   // Guard clause: return default options if users is not loaded yet
   if (!users || !Array.isArray(users)) {
     return [{ value: '', label: 'None' }];
@@ -115,6 +117,10 @@ export const getLabelDropdownOptions = (users) => {
       value: 'All users',
       label: 'All users (Equal Split)'
     });
+  }
+  
+  if (currentLabel && !options.some(option => option.value === currentLabel)) {
+    options.push({ value: currentLabel, label: currentLabel });
   }
   
   return options;

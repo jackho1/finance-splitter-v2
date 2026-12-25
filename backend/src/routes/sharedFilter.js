@@ -9,9 +9,11 @@ const router = express.Router();
  * GET /shared-transactions-filtered
  * Returns date-filtered shared transactions plus per-category and per-group
  * totals based on the caller's split allocations and personal split config.
+ * With reconciliationId, uses exactly the transactions of that reconciliation
+ * instead of a date range.
  */
 router.get('/shared-transactions-filtered', asyncRoute(async (req, res) => {
-  const { startDate, endDate, user = 'Jack', userId: userIdParam } = req.query;
+  const { startDate, endDate, reconciliationId, user = 'Jack', userId: userIdParam } = req.query;
   const userId = parseUserId(userIdParam);
 
   const data = await withClient(async (client) => {
@@ -21,8 +23,13 @@ router.get('/shared-transactions-filtered', asyncRoute(async (req, res) => {
     // Build date-bounded query
     const conds = [];
     const vals = [];
-    if (startDate) { vals.push(startDate); conds.push(`date >= $${vals.length}`); }
-    if (endDate)   { vals.push(endDate);   conds.push(`date <= $${vals.length}`); }
+    if (reconciliationId) {
+      vals.push(reconciliationId);
+      conds.push(`id IN (SELECT transaction_id FROM reconciliation_transactions WHERE reconciliation_id = $${vals.length})`);
+    } else {
+      if (startDate) { vals.push(startDate); conds.push(`date >= $${vals.length}`); }
+      if (endDate)   { vals.push(endDate);   conds.push(`date <= $${vals.length}`); }
+    }
     const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
 
     // Fire all independent queries in parallel (txns + split config)

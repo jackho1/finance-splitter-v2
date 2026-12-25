@@ -98,7 +98,8 @@ router.get('/offset-initial-data', asyncRoute(async (_req, res) => {
 
     return {
       offsetTransactions: txns.rows,
-      offsetCategories: cats.rows.map((c) => c.category),
+      offsetCategories: cats.rows.filter((c) => !c.archived_at).map((c) => c.category),
+      archivedOffsetCategories: cats.rows.filter((c) => c.archived_at).map((c) => c.category),
       labels: labelsRes.rows.map((r) => r.label),
       users: usersRes.rows.map(formatUserColors),
       splitAllocations: groupAllocationsByTransaction(allocRes.rows),

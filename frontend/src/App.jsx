@@ -7,6 +7,9 @@ import PersonalTransactions from './PersonalTransactions';
 import OffsetTransactions from './OffsetTransactions';
 import { UserPreferencesProvider, useUserPreferencesContext } from './contexts/UserPreferencesContext';
 import UserPreferencesModal from './components/UserPreferencesModal';
+import { ReconcileModal } from './components/ReconcileModal';
+import { MarkUnpaidModal } from './components/MarkUnpaidModal';
+import { ReconciliationHistoryModal } from './components/ReconciliationHistoryModal';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -578,8 +581,10 @@ const AppContent = () => {
   // Add expanded row state
   const [expandedRow, setExpandedRow] = useState(null);
   
-  // Add bulk update state
-  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
+  // Reconciliation dialogs
+  const [isReconciling, setIsReconciling] = useState(false);
+  const [isMarkingUnpaid, setIsMarkingUnpaid] = useState(false);
+  const [isReconciliationHistoryOpen, setIsReconciliationHistoryOpen] = useState(false);
   
   // Add state for dynamic total colors
   const [userTotalColors, setUserTotalColors] = useState({});
@@ -1202,12 +1207,7 @@ const AppContent = () => {
   };
 
   const handleInputChange = (e) => {
-    // Handle special case for "null" string value in bank_category field
-    if (editCell && editCell.field === 'bank_category' && e.target.value === 'null') {
-      setEditValue(null);
-    } else {
-      setEditValue(e.target.value);
-    }
+    setEditValue(e.target.value);
   };
 
   // New function to handle split configuration updates for label field
@@ -1432,43 +1432,6 @@ const AppContent = () => {
     }, 5000);
   };
 
-  // Helper function to generate dynamic dropdown options based on active users
-  const getLabelDropdownOptions = () => {
-    // Guard clause: return default options if users is not loaded yet
-    if (!users || !Array.isArray(users)) {
-      return [{ value: '', label: 'None' }];
-    }
-    
-    const activeUsers = users.filter(user => user.username !== 'default' && user.is_active);
-    
-    const options = [
-      { value: '', label: 'None' }
-    ];
-    
-    // Add individual user options
-    activeUsers.forEach(user => {
-      options.push({
-        value: user.display_name,
-        label: user.display_name
-      });
-    });
-    
-    // Add collective option based on number of users
-    if (activeUsers.length === 2) {
-      options.push({
-        value: 'Both',
-        label: 'Both (Equal Split)'
-      });
-    } else if (activeUsers.length >= 3) {
-      options.push({
-        value: 'All users',
-        label: 'All users (Equal Split)'
-      });
-    }
-    
-    return options;
-  };
-
   // Helper function to create split configuration for newly created transactions
   const createSplitConfigForNewTransaction = async (transactionId, labelValue) => {
     // Guard clause: return early if users is not loaded yet
@@ -1619,7 +1582,7 @@ const AppContent = () => {
             >
               <select 
                 className="modern-select"
-                value={editValue === null ? 'null' : (editValue || '')}
+                value={editValue || ''}
                 onChange={(e) => {
                   e.stopPropagation();
                   handleInputChange(e);
@@ -1650,14 +1613,13 @@ const AppContent = () => {
                 }}
                 autoFocus
               >
-                <option value="">Select a category</option>
+                <option value="">None</option>
                 {availableBankCategories
                   .filter(category => category !== null && category !== undefined && category !== '')
                   .map(category => (
                     <option key={category} value={category}>{category}</option>
                   ))
                 }
-                <option value="null">(Empty/Null)</option>
               </select>
             </div>
           );
@@ -1687,7 +1649,7 @@ const AppContent = () => {
               }}
               autoFocus
             >
-              {getLabelDropdownOptions().map(option => (
+              {getLabelDropdownOptions(users, getEditValue(transaction, 'label')).map(option => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -2719,7 +2681,7 @@ const AppContent = () => {
   const getDefaultSplitLabel = (transaction) => {
     if (!transaction) return '';
     const label = getTransactionLabel(transaction, splitAllocations, users, isTransactionsLoading) || transaction.label;
-    return getLabelDropdownOptions().some(option => option.value === label) ? label : '';
+    return getLabelDropdownOptions(users).some(option => option.value === label) ? label : '';
   };
 
   const handleSplitTransaction = (transaction) => {
@@ -2901,140 +2863,20 @@ const AppContent = () => {
     }]);
   };
 
-  // Bulk update function to mark transactions as paid off
-  const handleBulkMarkAsPaid = async () => {
-    try {
-      setIsBulkUpdating(true);
-      
-      // Get the IDs of all currently filtered transactions
-      const transactionIds = filteredTransactions.map(t => t.id);
-      
-      if (transactionIds.length === 0) {
-        // Show warning notification
-        const notification = document.createElement('div');
-        notification.textContent = 'No transactions found to mark as paid off';
-        notification.style.position = 'fixed';
-        notification.style.top = '20px';
-        notification.style.right = '20px';
-        notification.style.backgroundColor = '#fff3cd';
-        notification.style.color = '#856404';
-        notification.style.padding = '10px 20px';
-        notification.style.borderRadius = '4px';
-        notification.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-        notification.style.zIndex = '1000';
-        notification.style.border = '1px solid #ffeaa7';
-        
-        document.body.appendChild(notification);
-        
-        setTimeout(() => {
-          document.body.removeChild(notification);
-        }, 3000);
-        
-        setIsBulkUpdating(false);
-        return;
-      }
-      
-      // Prepare bulk update data - simplified approach using just transaction IDs
-      const bulkUpdateData = {
-        mark_value: true,
-        transaction_ids: transactionIds
-            };
-      
-      const response = await axios.put(getApiUrl('/transactions/bulk-update-mark'), bulkUpdateData);
-      
-      if (response.data.success) {
-        // Update local state to reflect the changes
-        setTransactions(prevTransactions => 
-          prevTransactions.map(transaction => 
-            transactionIds.includes(transaction.id) 
-              ? { ...transaction, mark: true }
-              : transaction
-          )
-        );
-        
-        setFilteredTransactions(prevFiltered => 
-          prevFiltered.map(transaction => 
-            transactionIds.includes(transaction.id) 
-              ? { ...transaction, mark: true }
-              : transaction
-          )
-        );
-        
-        // Show success notification
-        const notification = document.createElement('div');
-        notification.textContent = `Successfully marked ${response.data.updated_count} transactions as paid off!`;
-        notification.style.position = 'fixed';
-        notification.style.top = '20px';
-        notification.style.right = '20px';
-        notification.style.backgroundColor = '#d4edda';
-        notification.style.color = '#155724';
-        notification.style.padding = '10px 20px';
-        notification.style.borderRadius = '4px';
-        notification.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-        notification.style.zIndex = '1000';
-        notification.style.border = '1px solid #c3e6cb';
-        
-        document.body.appendChild(notification);
-        
-        setTimeout(() => {
-          document.body.removeChild(notification);
-        }, 4000);
-        
-      } else {
-        // Show error notification
-        const notification = document.createElement('div');
-        notification.textContent = response.data.error || 'Failed to mark transactions as paid off';
-        notification.style.position = 'fixed';
-        notification.style.top = '20px';
-        notification.style.right = '20px';
-        notification.style.backgroundColor = '#f8d7da';
-        notification.style.color = '#721c24';
-        notification.style.padding = '10px 20px';
-        notification.style.borderRadius = '4px';
-        notification.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-        notification.style.zIndex = '1000';
-        notification.style.border = '1px solid #f5c6cb';
-        
-        document.body.appendChild(notification);
-        
-        setTimeout(() => {
-          document.body.removeChild(notification);
-        }, 5000);
-      }
-    } catch (error) {
-      console.error('Error in bulk mark as paid:', error);
-      console.error('Error response:', error.response?.data);
-      console.error('Error status:', error.response?.status);
-      
-      // Show error notification with more details
-      const errorMessage = error.response?.data?.error || 
-                           error.response?.data?.details || 
-                           error.message || 
-                           'Failed to mark transactions as paid off. Please try again.';
-      
-      const notification = document.createElement('div');
-      notification.textContent = errorMessage;
-      notification.style.position = 'fixed';
-      notification.style.top = '20px';
-      notification.style.right = '20px';
-      notification.style.backgroundColor = '#f8d7da';
-      notification.style.color = '#721c24';
-      notification.style.padding = '10px 20px';
-      notification.style.borderRadius = '4px';
-      notification.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-      notification.style.zIndex = '1000';
-      notification.style.border = '1px solid #f5c6cb';
-      notification.style.maxWidth = '400px';
-      notification.style.wordWrap = 'break-word';
-      
-      document.body.appendChild(notification);
-      
-      setTimeout(() => {
-        document.body.removeChild(notification);
-      }, 8000);
-    } finally {
-      setIsBulkUpdating(false);
-    }
+  // Reflect paid status changes that were already saved on the server
+  const setPaidStatus = (transactionIds, mark) => {
+    const ids = new Set(transactionIds);
+    const update = (list) => list.map(t => (ids.has(t.id) ? { ...t, mark } : t));
+    setTransactions(update);
+    setFilteredTransactions(update);
+  };
+
+  const hasPaidTransactions = filteredTransactions.some(t => t.mark);
+
+  const viewReconciliation = ({ start_date: startDate, end_date: endDate }) => {
+    clearFilters();
+    setDateFilter({ startDate, endDate });
+    setIsReconciliationHistoryOpen(false);
   };
 
   // Function to toggle transaction paid status (mark/unmark as paid)
@@ -3890,42 +3732,58 @@ const AppContent = () => {
                   
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button 
-                      onClick={handleBulkMarkAsPaid}
-                      disabled={isBulkUpdating || filteredTransactions.length === 0}
+                      onClick={() => setIsReconciling(true)}
+                      disabled={filteredTransactions.length === 0}
                       style={{ 
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
                         padding: '8px 14px',
-                        backgroundColor: isBulkUpdating ? '#9ca3af' : '#059669',
+                        backgroundColor: '#059669',
                         color: 'white',
                         border: 'none',
                         borderRadius: '6px',
-                        cursor: isBulkUpdating || filteredTransactions.length === 0 ? 'not-allowed' : 'pointer',
+                        cursor: filteredTransactions.length === 0 ? 'not-allowed' : 'pointer',
                         fontWeight: '500',
                         fontSize: '13px',
                         transition: 'all 0.2s ease',
                         boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                        opacity: isBulkUpdating || filteredTransactions.length === 0 ? 0.7 : 1
+                        opacity: filteredTransactions.length === 0 ? 0.7 : 1
                       }}
-                      title={filteredTransactions.length === 0 ? 'No transactions to mark' : 'Mark all filtered transactions as paid off'}
+                      title={filteredTransactions.length === 0 ? 'No transactions to mark' : 'Mark all filtered transactions as paid off and remember the date range'}
                     >
-                      {isBulkUpdating ? (
-                        <>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" 
-                            style={{ animation: 'spin 1s linear infinite' }}>
-                            <circle cx="12" cy="12" r="10" strokeDasharray="30 60" />
-                          </svg>
-                          Marking...
-                        </>
-                      ) : (
-                        <>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M20 6L9 17l-5-5"/>
-                          </svg>
-                          Mark as Paid Off
-                        </>
-                      )}
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M20 6L9 17l-5-5"/>
+                      </svg>
+                      Mark as Paid Off
+                    </button>
+
+                    <button 
+                      onClick={() => setIsMarkingUnpaid(true)}
+                      disabled={!hasPaidTransactions}
+                      style={{ 
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 14px',
+                        backgroundColor: '#dc2626',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '6px',
+                        cursor: hasPaidTransactions ? 'pointer' : 'not-allowed',
+                        fontWeight: '500',
+                        fontSize: '13px',
+                        transition: 'all 0.2s ease',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
+                        opacity: hasPaidTransactions ? 1 : 0.7
+                      }}
+                      title={hasPaidTransactions ? 'Mark all filtered transactions as unpaid again' : 'None of these transactions are marked as paid'}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                        <path d="M3 3v5h5" />
+                      </svg>
+                      Mark as Unpaid
                     </button>
                     
                     <button 
@@ -4144,6 +4002,15 @@ const AppContent = () => {
                 Unpaid only
               </button>
 
+              <button
+                type="button"
+                className="modern-button"
+                title="Date ranges and amounts of past reconciliations"
+                onClick={() => setIsReconciliationHistoryOpen(true)}
+              >
+                Reconciliations
+              </button>
+
               <button 
                 onClick={refreshBankFeeds}
                 disabled={isRefreshing}
@@ -4356,7 +4223,7 @@ const AppContent = () => {
                         boxSizing: 'border-box'
                       }}
                     >
-                      {getLabelDropdownOptions().map(option => (
+                      {getLabelDropdownOptions(users).map(option => (
                         <option key={option.value} value={option.value}>
                           {option.label}
                         </option>
@@ -4517,6 +4384,31 @@ const AppContent = () => {
       {activeTab === 'personal' && <PersonalTransactions helpTextVisible={helpTextVisible} users={users} splitAllocations={splitAllocations} />}
       {activeTab === 'offset' && <OffsetTransactions helpTextVisible={helpTextVisible} />}
       
+      {isReconciling && (
+        <ReconcileModal
+          transactions={filteredTransactions}
+          dateFilter={dateFilter}
+          getTotals={(list) => calculateTotalsFromAllocations(list, users, splitAllocations)}
+          hasShares={(transaction) => Boolean(splitAllocations?.[transaction.id]?.length || transaction.label)}
+          onReconciled={(ids) => setPaidStatus(ids, true)}
+          onClose={() => setIsReconciling(false)}
+        />
+      )}
+      {isMarkingUnpaid && (
+        <MarkUnpaidModal
+          transactions={filteredTransactions}
+          onMarked={(ids) => setPaidStatus(ids, false)}
+          onClose={() => setIsMarkingUnpaid(false)}
+        />
+      )}
+      {isReconciliationHistoryOpen && (
+        <ReconciliationHistoryModal
+          onView={viewReconciliation}
+          onUndone={(ids) => setPaidStatus(ids, false)}
+          onClose={() => setIsReconciliationHistoryOpen(false)}
+        />
+      )}
+
       {/* User Preferences Modal */}
       <UserPreferencesModal 
         isOpen={isPreferencesModalOpen} 
@@ -4916,7 +4808,7 @@ const AppContent = () => {
                                 boxSizing: 'border-box'
                               }}
                             >
-                              {getLabelDropdownOptions().map(option => (
+                              {getLabelDropdownOptions(users).map(option => (
                                 <option key={option.value} value={option.value}>
                                   {option.label}
                                 </option>

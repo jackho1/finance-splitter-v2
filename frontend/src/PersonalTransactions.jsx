@@ -9,7 +9,11 @@ import { BalanceSubtractionCard } from './components/BalanceSubtractionCard';
 import { groupSplitTransactions } from './utils/transactionGrouping'; //Note: If transaction groupings change in this page, this solution will need to be updated to account for split transactions
 import { optimizedHandlePersonalUpdate } from './utils/updateHandlers';
 import { toLocalDateString } from './utils/dates';
-import { roundToCents, sumAmounts } from './utils/money';
+import { formatMoney, roundToCents, sumAmounts } from './utils/money';
+import { summarizeBuckets, withCurrentOption } from './utils/buckets';
+import { findReconciliation, formatDateRange, getShare } from './utils/reconciliations';
+import { notifyError } from './utils/notify';
+import { ManageBucketsModal } from './components/ManageBucketsModal';
 import {
   createDragImage,
   handleDragOverWithReorder,
@@ -295,6 +299,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   const [isTransactionsLoading, setIsTransactionsLoading] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [availableCategories, setAvailableCategories] = useState([]);
+  const [archivedCategories, setArchivedCategories] = useState([]);
+  const [showBuckets, setShowBuckets] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState([]);
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
@@ -323,6 +329,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     endDate: '',
     user: 'Jack'
   });
+  // Reconciliations from the shared page, and the one being split (null = by date range)
+  const [reconciliations, setReconciliations] = useState([]);
+  const [selectedReconciliation, setSelectedReconciliation] = useState(null);
 
   // Add state for expanded row
   const [expandedRow, setExpandedRow] = useState(null);
@@ -450,6 +459,38 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   };
 
   // Personal Split Configuration API Functions
+  const setBucketNames = (buckets) => {
+    setAvailableCategories(buckets.filter(bucket => !bucket.archived_at).map(bucket => bucket.category));
+    setArchivedCategories(buckets.filter(bucket => bucket.archived_at).map(bucket => bucket.category));
+  };
+
+  // After a bucket was created, deleted or restored
+  const handleBucketsChanged = async () => {
+    const transactionsResponse = await axios.get(getApiUrl('/personal-transactions'));
+    setTransactions(transactionsResponse.data);
+    await loadPersonalSplitConfig();
+  };
+
+  const loadReconciliations = async () => {
+    try {
+      const response = await axios.get(getApiUrl('/reconciliations'));
+      setReconciliations(response.data.data);
+    } catch (error) {
+      notifyError(error, 'Failed to load reconciliations');
+    }
+  };
+
+  const settleReconciliation = async (reconciliationId, transactionId) => {
+    try {
+      const response = await axios.put(getApiUrl(`/reconciliations/${reconciliationId}/shares/${userId}`), {
+        settled: true, personal_transaction_id: transactionId
+      });
+      setReconciliations(prev => prev.map(r => (r.id === reconciliationId ? response.data.data : r)));
+    } catch (error) {
+      notifyError(error, 'Failed to update the reconciliation');
+    }
+  };
+
   const loadPersonalSplitConfig = async () => {
     if (!userId) return;
 
@@ -475,11 +516,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       }
 
       // Personal categories returns the array directly without success wrapper
-      if (personalCategoriesResponse.data && Array.isArray(personalCategoriesResponse.data)) {
-        setAvailablePersonalCategories(personalCategoriesResponse.data);
-      } else if (personalCategoriesResponse.data.success && personalCategoriesResponse.data.data) {
-        setAvailablePersonalCategories(personalCategoriesResponse.data.data);
-      }
+      setBucketNames(personalCategoriesResponse.data);
+      setAvailablePersonalCategories(personalCategoriesResponse.data.filter(bucket => !bucket.archived_at));
     } catch (error) {
       console.error('Error loading personal split configuration:', error);
     } finally {
@@ -611,41 +649,6 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   const SETTINGS_KEY = 'personal_transactions_settings';
   const AUTO_DISTRIBUTION_KEY = 'personal_auto_distribution_settings';
   const LAST_DISTRIBUTION_KEY = 'personal_last_auto_distribution';
-
-  // Date formatting utility - concise version for transaction descriptions
-  const formatDateRangeConcise = (startDate, endDate) => {
-    const formatDate = (dateStr) => {
-      const date = new Date(dateStr);
-      const day = date.getDate();
-      const month = date.toLocaleString('default', { month: 'short' });
-      return `${day} ${month}`;
-    };
-
-    return `${formatDate(startDate)}-${formatDate(endDate)}`;
-  };
-
-  const formatDateRange = (startDate, endDate) => {
-    const formatDate = (dateStr) => {
-      const date = new Date(dateStr);
-      const day = date.getDate();
-      const month = date.toLocaleString('default', { month: 'long' });
-
-      // Add ordinal suffix
-      const getOrdinalSuffix = (day) => {
-        if (day > 3 && day < 21) return 'th';
-        switch (day % 10) {
-          case 1: return 'st';
-          case 2: return 'nd';
-          case 3: return 'rd';
-          default: return 'th';
-        }
-      };
-
-      return `${day}${getOrdinalSuffix(day)} ${month}`;
-    };
-
-    return `from ${formatDate(startDate)} to ${formatDate(endDate)}`;
-  };
 
   // Double-click feature
   const handleCategoryDoubleClick = (bucket) => {
@@ -843,23 +846,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   // Modified to respect database as source of truth and only update when there are actual changes
   useEffect(() => {
     if (transactions.length > 0) {
-      // Calculate category data
-      const categoryData = transactions.reduce((acc, transaction) => {
-        const category = transaction.category || 'Uncategorized';
-        if (!acc[category]) {
-          acc[category] = {
-            total: 0,
-            count: 0
-          };
-        }
-        const amount = typeof transaction.amount === 'number' ?
-          transaction.amount : parseFloat(transaction.amount) || 0;
-        acc[category].total += amount;
-        acc[category].count += 1;
-        return acc;
-      }, {});
-
-      const currentCategories = Object.keys(categoryData);
+      const currentCategories = Object.keys(summarizeBuckets(transactions, availableCategories, archivedCategories));
 
       // Only update category order if:
       // 1. We already have a category order (from database) AND
@@ -883,7 +870,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       // Note: Removed the else cases that were creating default orders
       // Database should be the source of truth for category order
     }
-  }, [transactions, categoryOrder]); // Added categoryOrder as dependency
+  }, [transactions, categoryOrder, availableCategories, archivedCategories]);
 
   // Column filtering states
   const [activeFilterColumn, setActiveFilterColumn] = useState(null);
@@ -922,8 +909,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
           setFilteredTransactions(personalTransactions);
           setAllFilteredTransactions(personalTransactions);
 
-          const categories = personalCategories.map(item => item.category);
-          setAvailableCategories(categories);
+          setBucketNames(personalCategories);
 
           // Transform auto distribution rules to match expected frontend format
           const transformedRules = autoDistributionRules.map(rule => ({
@@ -988,6 +974,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
 
           // Load personal split configuration
           await loadPersonalSplitConfig();
+          await loadReconciliations();
 
           // Also call loadPersonalSettings as a backup to ensure proper boolean handling
           await loadPersonalSettings();
@@ -1107,6 +1094,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
         // Refresh the transactions data
         const transactionsResponse = await axios.get(getApiUrl('/personal-transactions'));
         setTransactions(transactionsResponse.data);
+        await loadReconciliations();
 
         // Reapply filters to new data
         let filtered = applyFilters(transactionsResponse.data, {
@@ -1386,8 +1374,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
               }}
               autoFocus
             >
-              <option value="">Select a category</option>
-              {availableCategories.map(category => (
+              <option value="">None</option>
+              {withCurrentOption(availableCategories, transaction.category).map(category => (
                 <option key={category} value={category}>{category}</option>
               ))}
             </select>
@@ -1576,7 +1564,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                 <TableDropdownMenu
                   isActive={activeFilterColumn === 'category'}
                   onClose={() => setActiveFilterColumn(null)}
-                  availableOptions={availableCategories.concat(transactions.some(t => !t.category) ? [null] : [])}
+                  availableOptions={availableCategories.concat(archivedCategories, transactions.some(t => !t.category) ? [null] : [])}
                   selectedOptions={categoryFilter}
                   onChange={handleCategoryFilterChange}
                   onClear={() => setCategoryFilter([])}
@@ -1955,13 +1943,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   const resetCategoryOrder = () => {
     if (window.confirm('Are you sure you want to reset the category order to alphabetical?')) {
       // Reset to alphabetical order based on current transactions
-      const categoryData = transactions.reduce((acc, transaction) => {
-        const category = transaction.category || 'Uncategorized';
-        if (!acc[category]) acc[category] = true;
-        return acc;
-      }, {});
-
-      const defaultOrder = Object.keys(categoryData).sort();
+      const defaultOrder = Object.keys(summarizeBuckets(transactions, availableCategories, archivedCategories)).sort();
       setCategoryOrder(defaultOrder);
       savePersonalSettings({ category_order: defaultOrder });
 
@@ -1987,7 +1969,8 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
   };
 
   // Smart Split Functions - Updated to use database configuration
-  const loadSmartSplitData = async () => {
+  // With a reconciliation, exactly its transactions are used instead of everything in the date range.
+  const loadSmartSplitData = async (dateRange = smartSplitFilters, reconciliation = selectedReconciliation) => {
     // 1. Check config
     if (!personalSplitEnabled) {
       showErrorNotification('Personal split is not enabled. Please enable it in settings first.');
@@ -2009,12 +1992,12 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     }
     const userId = currentUser.id;
     const today = toLocalDateString();
-    const effectiveFilters = { ...smartSplitFilters };
+    const effectiveFilters = { ...dateRange };
     if (!effectiveFilters.endDate) {
       effectiveFilters.endDate = today;
       setSmartSplitFilters(prev => ({ ...prev, endDate: today }));
     }
-    if (!useSmartSplit || !effectiveFilters.startDate) {
+    if (!effectiveFilters.startDate) {
       showErrorNotification('Please provide a start date for smart split');
       return;
     }
@@ -2026,6 +2009,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
         params: {
           startDate: effectiveFilters.startDate,
           endDate: effectiveFilters.endDate,
+          reconciliationId: reconciliation?.id,
           user: currentUser.display_name || currentUser.username,
           userId: userId
         }
@@ -2044,7 +2028,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       Object.entries(groupedTotals).forEach(([groupName, data]) => {
         if (data.personalCategory && data.personalCategory !== 'original' && data.total !== 0) {
           newSplitTransactions.push({
-            description: `${groupName} ${formatDateRangeConcise(effectiveFilters.startDate, effectiveFilters.endDate)}`,
+            description: `${groupName} ${formatDateRange(effectiveFilters.startDate, effectiveFilters.endDate)}`,
             amount: data.total.toFixed(2),
             category: data.personalCategory
           });
@@ -2064,8 +2048,17 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
     }
   };
 
+  const selectReconciliation = (reconciliation) => {
+    setSelectedReconciliation(reconciliation);
+    if (!reconciliation) return;
+    const dateRange = { startDate: reconciliation.start_date, endDate: reconciliation.end_date };
+    setSmartSplitFilters(prev => ({ ...prev, ...dateRange }));
+    if (personalSplitEnabled && personalSplitGroups.length > 0) loadSmartSplitData(dateRange, reconciliation);
+  };
+
   // Split Transaction Handlers
-  const handleSplitTransaction = (transaction) => {
+  // Unless given, the reconciliation that this transaction pays off is looked up by amount
+  const handleSplitTransaction = (transaction, reconciliation = findReconciliation(transaction, reconciliations, userId)) => {
     // Auto-populate smart split filters with user's configured defaults
     const today = toLocalDateString();
     const daysAgo = new Date();
@@ -2087,6 +2080,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       endDate: today,
       user: 'Jack' // This will be replaced with logged-in user when authentication is implemented
     });
+    selectReconciliation(reconciliation || null);
 
     setIsSplitting(true);
   };
@@ -2197,6 +2191,10 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
         const transactionsResponse = await axios.get(getApiUrl('/personal-transactions'));
         setTransactions(transactionsResponse.data);
 
+        if (selectedReconciliation && !getShare(selectedReconciliation, userId)?.settled_at) {
+          await settleReconciliation(selectedReconciliation.id, transactionToSplit.id);
+        }
+
         // Show success notification
         const notification = document.createElement('div');
         notification.textContent = 'Transaction split successfully!';
@@ -2244,6 +2242,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
       category: ''
     }]);
     setUseSmartSplit(false);
+    setSelectedReconciliation(null);
     setSmartSplitData(null);
     setSmartSplitFilters({
       startDate: '',
@@ -2676,44 +2675,14 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
               marginBottom: '20px',
               position: 'relative',
             }}>
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr',
-                alignItems: 'center',
-                marginBottom: '12px'
-              }}>
+              <div className="bucket-header">
                 {/* Split Groups and Auto Rules Button Container - Left Side */}
-                <div style={{
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start'
-                }}>
+                <div className="bucket-header-buttons">
                   {/* Personal Split Groups Info Button (if enabled and configured) */}
                   {personalSplitEnabled && personalSplitGroups.length > 0 && (
                     <button
                       onClick={() => setShowPersonalSplitConfig(true)}
-                      style={{
-                        fontSize: '13px',
-                        padding: '6px 12px',
-                        backgroundColor: '#f0f4ff',
-                        color: '#5b21b6',
-                        border: '1px solid #c4b5fd',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                      onMouseOver={e => {
-                        e.currentTarget.style.backgroundColor = '#e0e7ff';
-                        e.currentTarget.style.borderColor = '#a78bfa';
-                      }}
-                      onMouseOut={e => {
-                        e.currentTarget.style.backgroundColor = '#f0f4ff';
-                        e.currentTarget.style.borderColor = '#c4b5fd';
-                      }}
+                      className="automation-button purple"
                       title="View and manage split groups"
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -2742,7 +2711,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                           if (container) {
                             const containerRect = container.getBoundingClientRect();
                             // Calculate left position: button's left edge relative to container
-                            const leftPosition = buttonRect.left - containerRect.left + 20;
+                            // and keep the popup (354px wide) on small screens
+                            const rightmost = window.innerWidth - containerRect.left - 354 + 8;
+                            const leftPosition = Math.max(0, Math.min(buttonRect.left - containerRect.left + 20, rightmost));
                             // Calculate top position: button's bottom edge + small gap
                             const topPosition = buttonRect.bottom - containerRect.top + 27;
 
@@ -2760,27 +2731,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                         }
                         setShowDistributionSummary(!showDistributionSummary);
                       }}
-                      style={{
-                        fontSize: '13px',
-                        padding: '6px 12px',
-                        backgroundColor: '#e0f2fe',
-                        color: '#0369a1',
-                        border: '1px solid #7dd3fc',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                      onMouseOver={e => {
-                        e.currentTarget.style.backgroundColor = '#bae6fd';
-                        e.currentTarget.style.borderColor = '#38bdf8';
-                      }}
-                      onMouseOut={e => {
-                        e.currentTarget.style.backgroundColor = '#e0f2fe';
-                        e.currentTarget.style.borderColor = '#7dd3fc';
-                      }}
+                      className="automation-button blue"
                       title="View auto distribution summary"
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -2796,12 +2747,16 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                 <h2 className="section-title" style={{ margin: 0, textAlign: 'center' }}>Savings Buckets</h2>
 
                 {/* Settings and Reset Button Container - Right Side */}
-                <div style={{
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end'
-                }}>
+                <div className="bucket-header-buttons">
+                  <button
+                    onClick={() => setShowBuckets(true)}
+                    className="modern-button"
+                    style={{ marginRight: 0, padding: '6px 12px' }}
+                    title="Create, delete and restore buckets"
+                  >
+                    Manage Buckets
+                  </button>
+
                   {/* Settings Button */}
                   <button
                     onClick={() => setShowSettings(true)}
@@ -2858,7 +2813,9 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                 padding: '16px',
                 boxShadow: '0 10px 25px var(--color-shadow)',
                 zIndex: 100,
-                width: '320px'
+                boxSizing: 'border-box',
+                width: '354px',
+                maxWidth: 'calc(100vw - 40px)'
               }}>
                 <div style={{
                   display: 'flex',
@@ -2872,6 +2829,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                   <button
                     onClick={() => setShowDistributionSummary(false)}
                     style={{
+                      width: 'auto',
                       background: 'none',
                       border: 'none',
                       cursor: 'pointer',
@@ -2946,22 +2904,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
               {(() => {
                 try {
                   // Calculate raw category totals first
-                  const rawCategoryData = transactions.reduce((acc, transaction) => {
-                    const category = transaction.category || 'Uncategorized';
-                    const amount = typeof transaction.amount === 'number' ?
-                      transaction.amount : parseFloat(transaction.amount) || 0;
-
-                    if (!acc[category]) {
-                      acc[category] = {
-                        total: 0,
-                        count: 0
-                      };
-                    }
-                    acc[category].total += amount;
-                    acc[category].count += 1;
-
-                    return acc;
-                  }, {});
+                  const rawCategoryData = summarizeBuckets(transactions, availableCategories, archivedCategories);
 
                   // New offsetting logic - keep negatives but adjust offset bucket
                   const categoryData = { ...rawCategoryData };
@@ -5358,7 +5301,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                         setUseSmartSplit(e.target.checked);
                         if (e.target.checked) {
                           // Automatically load split data when enabled
-                          setTimeout(() => loadSmartSplitData(), 100);
+                          loadSmartSplitData();
                         }
                       }}
                       style={{
@@ -5387,6 +5330,41 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                     </div>
                   </label>
 
+                  {useSmartSplit && reconciliations.length > 0 && (
+                    <div style={{ marginBottom: '8px' }}>
+                      <label className="app-field">
+                        Reconciliation
+                        <select
+                          className="app-input"
+                          value={selectedReconciliation?.id || ''}
+                          onChange={(e) => selectReconciliation(reconciliations.find(r => r.id === Number(e.target.value)) || null)}
+                        >
+                          <option value="">None, use the date range below</option>
+                          {reconciliations.filter(r => getShare(r, userId)).map(r => (
+                            <option key={r.id} value={r.id}>
+                              {formatDateRange(r.start_date, r.end_date)} · {formatMoney(getShare(r, userId).amount)}
+                              {getShare(r, userId).settled_at ? ' (done)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {selectedReconciliation && (
+                        <div className="app-muted" style={{ marginTop: '4px' }}>
+                          Uses the {selectedReconciliation.transaction_count} transactions you reconciled.{' '}
+                          {Math.abs(getShare(selectedReconciliation, userId).amount - transactionToSplit.amount) < 0.011
+                            ? '✓ Your share matches this payment.'
+                            : `⚠ Your share was ${formatMoney(getShare(selectedReconciliation, userId).amount)}, but this payment is ${formatMoney(transactionToSplit.amount)}.`}
+                        </div>
+                      )}
+                      {selectedReconciliation?.note && (
+                        <div className="app-panel" style={{ marginTop: '8px', padding: '8px 12px', overflowWrap: 'anywhere' }}>
+                          <div className="app-muted" style={{ fontSize: '12px', fontWeight: '500' }}>Notes</div>
+                          {selectedReconciliation.note}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {useSmartSplit && (
                     <div style={{
                       display: 'flex',
@@ -5406,10 +5384,11 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                           <input
                             type="date"
                             value={smartSplitFilters.startDate}
-                            onChange={(e) => setSmartSplitFilters(prev => ({
-                              ...prev,
-                              startDate: e.target.value
-                            }))}
+                            onChange={(e) => {
+                              const { value } = e.target;
+                              setSelectedReconciliation(null);
+                              setSmartSplitFilters(prev => ({ ...prev, startDate: value }));
+                            }}
                             style={{
                               padding: '4px 6px',
                               borderRadius: '4px',
@@ -5423,10 +5402,11 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                           <input
                             type="date"
                             value={smartSplitFilters.endDate}
-                            onChange={(e) => setSmartSplitFilters(prev => ({
-                              ...prev,
-                              endDate: e.target.value
-                            }))}
+                            onChange={(e) => {
+                              const { value } = e.target;
+                              setSelectedReconciliation(null);
+                              setSmartSplitFilters(prev => ({ ...prev, endDate: value }));
+                            }}
                             style={{
                               padding: '4px 6px',
                               borderRadius: '4px',
@@ -5440,7 +5420,7 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
                       </div>
 
                       <button
-                        onClick={loadSmartSplitData}
+                        onClick={() => loadSmartSplitData()}
                         disabled={isLoadingSmartSplit}
                         style={{
                           padding: '6px 12px',
@@ -5770,6 +5750,10 @@ const PersonalTransactions = ({ helpTextVisible, users, splitAllocations }) => {
 
       {/* Transactions table with modern styling */}
       {renderTransactionsTable()}
+
+      {showBuckets && (
+        <ManageBucketsModal account="personal" onChanged={handleBucketsChanged} onClose={() => setShowBuckets(false)} />
+      )}
 
       {/* Unsaved Changes Confirmation Modal */}
       {showUnsavedChangesModal && (

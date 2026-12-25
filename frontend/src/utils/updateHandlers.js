@@ -218,34 +218,6 @@ export const optimizedHandlePersonalUpdate = async (transactionId, field, editVa
       return;
     }
 
-    // Validate category field before checking for changes
-    if (field === 'category' && (!editValue || editValue === '')) {
-      // Show friendly notification for missing category
-      const notification = document.createElement('div');
-      notification.textContent = 'Please select a category before saving. Category is required.';
-      notification.style.position = 'fixed';
-      notification.style.top = '20px';
-      notification.style.right = '20px';
-      notification.style.backgroundColor = '#fff3cd';
-      notification.style.color = '#856404';
-      notification.style.padding = '10px 20px';
-      notification.style.borderRadius = '4px';
-      notification.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-      notification.style.zIndex = '1000';
-      notification.style.border = '1px solid #ffeaa7';
-      
-      document.body.appendChild(notification);
-      
-      setTimeout(() => {
-        if (document.body.contains(notification)) {
-          document.body.removeChild(notification);
-        }
-      }, 4000);
-      
-      // Don't reset edit state so user can continue editing
-      return;
-    }
-
     const fieldType = getFieldType(field);
     const originalValue = currentTransaction[field];
 
@@ -343,23 +315,14 @@ export const optimizedHandlePersonalUpdate = async (transactionId, field, editVa
     let errorMessage = 'Failed to update transaction. Please try again.';
     
     if (err.response && err.response.data) {
-      // Check for foreign key constraint error specifically
-      if (err.response.data.details && err.response.data.details.includes('foreign key constraint')) {
-        errorMessage = 'Category is required. Please select a valid category from the list.';
-      } else {
-        errorMessage = err.response.data.error || 
-                       (err.response.data.errors && err.response.data.errors.join(', ')) || 
-                       errorMessage;
-      }
+      errorMessage = err.response.data.error || 
+                     (err.response.data.errors && err.response.data.errors.join(', ')) || 
+                     errorMessage;
     }
     
     showErrorNotification(errorMessage);
   } finally {
     setIsUpdating(false);
-    if (!editValue || (field === 'category' && editValue === '')) {
-      // Don't reset edit state for validation errors
-      return;
-    }
     setEditCell(null);
   }
 };

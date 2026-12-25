@@ -2,11 +2,12 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { TRANSACTION_TYPES, getTypeCache } = require('../transactionTypes');
 const { SPLIT_ALLOCATIONS_BY_TRANSACTION } = require('../queries');
+const { releaseTransactions } = require('../reconciliations');
 const {
   asyncRoute, ok, created, badRequest, notFound,
   getFieldType, normalizeValue, valuesAreEqual,
   resolveCategoryNameOrIdToId, buildSetClause,
-  groupAllocationsByTransaction, rescaleAllocations,
+  groupAllocationsByTransaction, rescaleAllocations, calculateSplitAllocations,
 } = require('../helpers');
 
 const router = express.Router();
@@ -34,6 +35,43 @@ async function syncAllocationsToAmount(client, cfg, transactionId, amount) {
   return groupAllocationsByTransaction(updated)[transactionId];
 }
 
+/**
+ * Assign whole transactions to one user each, as choosing that user for their label does.
+ * @param {Array<{ transactionId, amount, userId }>} assignments
+ */
+async function assignToUsers(client, cfg, assignments) {
+  if (!assignments.length) return;
+  const { rows: activeUsers } = await client.query("SELECT id FROM users WHERE is_active AND username <> 'default'");
+  const activeIds = new Set(activeUsers.map((u) => u.id));
+  if (assignments.some((a) => !activeIds.has(a.userId))) {
+    throw Object.assign(new Error('The user to assign is not an active user of this app'), { status: 400 });
+  }
+
+  const { transactionTypesByCode, splitTypesByCode } = await getTypeCache(client);
+  const splitType = splitTypesByCode.get('equal');
+  for (const { transactionId, amount, userId } of assignments) {
+    const [allocation] = calculateSplitAllocations(parseFloat(amount), splitType, [{ id: userId }]);
+    const { rows: [config] } = await client.query(
+      `INSERT INTO transaction_split_configs (transaction_id, transaction_type_id, split_type_id)
+       VALUES ($1, $2, $3) RETURNING id`, [transactionId, transactionTypesByCode.get(cfg.code).id, splitType.id],
+    );
+    await client.query(
+      'INSERT INTO transaction_split_allocations (split_id, user_id, amount, percentage) VALUES ($1, $2, $3, $4)',
+      [config.id, allocation.user_id, allocation.amount, allocation.percentage],
+    );
+  }
+}
+
+/** Whether a transaction is assigned to anyone, through a split config or an old-style label. */
+async function isAssigned(client, cfg, transaction) {
+  if (transaction.label) return true;
+  const typeId = (await getTypeCache(client)).transactionTypesByCode.get(cfg.code).id;
+  const { rows } = await client.query(
+    'SELECT 1 FROM transaction_split_configs WHERE transaction_id = $1 AND transaction_type_id = $2', [transaction.id, typeId],
+  );
+  return rows.length > 0;
+}
+
 /* ================================================================== */
 /* Shared transactions – bespoke routes kept for API compatibility     */
 /* ================================================================== */
@@ -58,7 +96,7 @@ router.get('/transactions', asyncRoute(async (req, res) => {
   res.json(rows);
 }));
 
-/** PUT /transactions/bulk-update-mark */
+/** PUT /transactions/bulk-update-mark – marking as unpaid also takes the transactions out of their reconciliations */
 router.put('/transactions/bulk-update-mark', asyncRoute(async (req, res) => {
   const { transaction_ids, mark_value, date_from, date_to, filters } = req.body;
   if (mark_value === undefined || mark_value === null) {
@@ -100,7 +138,8 @@ router.put('/transactions/bulk-update-mark', asyncRoute(async (req, res) => {
         RETURNING id, date, description, amount, mark`,
       [...params, markBoolean],
     );
-    return { updated, matching, changed: updated.length };
+    const reconciliations = markBoolean ? undefined : await releaseTransactions(client, updated.map((t) => t.id));
+    return { updated, matching, changed: updated.length, reconciliations };
   });
 
   if (!result.matching.length) {
@@ -119,6 +158,7 @@ router.put('/transactions/bulk-update-mark', asyncRoute(async (req, res) => {
     updated_count: result.changed,
     mark_value: markBoolean,
     transactions: result.updated,
+    reconciliations: result.reconciliations,
     filters_applied: {
       transaction_ids: transaction_ids?.length || 0,
       date_from, date_to,
@@ -232,6 +272,7 @@ function mountTypeRoutes(cfg, paths) {
       await client.query(
         `UPDATE ${cfg.table} SET ${clause} WHERE id = $${values.length}`, values,
       );
+      if (validUpdates.mark === false) await releaseTransactions(client, [id]);
       const fresh = await client.query(`SELECT * FROM ${cfg.view} WHERE id = $1`, [id]);
       const allocations = 'amount' in validUpdates
         ? await syncAllocationsToAmount(client, cfg, id, fresh.rows[0].amount)
@@ -249,13 +290,18 @@ function mountTypeRoutes(cfg, paths) {
   }));
 
   /* ---- POST /split – split into child transactions ------------- */
+  /* Optional: user_id on a split assigns it to that user, and originalUserId does so for   */
+  /* the original unless it is assigned already. personal/offset: originalCategory also     */
+  /* re-buckets the original; with that alone (no splits) the whole amount stays on it.     */
   router.post(paths.split, asyncRoute(async (req, res) => {
-    const { originalTransactionId, remainingAmount, splitTransactions } = req.body;
+    const { originalTransactionId, remainingAmount, splitTransactions, originalCategory, originalUserId } = req.body;
     if (!originalTransactionId || remainingAmount === undefined || !Array.isArray(splitTransactions)) {
       return badRequest(res, 'Invalid request data. Required: originalTransactionId, remainingAmount, splitTransactions array');
     }
 
     const out = await withTransaction(async (client) => {
+      // Lock it, so that two simultaneous requests cannot both split the same amount
+      await client.query(`SELECT 1 FROM ${cfg.table} WHERE id = $1 FOR UPDATE`, [originalTransactionId]);
       const orig = await client.query(`SELECT * FROM ${cfg.view} WHERE id = $1`, [originalTransactionId]);
       if (!orig.rows.length) throw Object.assign(new Error('Original transaction not found'), { status: 404 });
       const original = orig.rows[0];
@@ -316,6 +362,17 @@ function mountTypeRoutes(cfg, paths) {
         createdRows.push(ins.rows[0]);
       }
 
+      if (cfg.code === 'shared') {
+        // Parts of an already reconciled transaction stay in its reconciliation
+        await client.query(
+          `INSERT INTO reconciliation_transactions (reconciliation_id, transaction_id, marked_paid)
+           SELECT rt.reconciliation_id, child.id, rt.marked_paid
+             FROM reconciliation_transactions rt CROSS JOIN UNNEST($2::bigint[]) AS child(id)
+            WHERE rt.transaction_id = $1`,
+          [originalTransactionId, createdRows.map((r) => r.id)],
+        );
+      }
+
       // Update original: shared uses signed remainingAmount as-is; personal/offset force sign and zero-out when fully split
       let newAmount;
       if (cfg.categoryTable) {
@@ -324,9 +381,21 @@ function mountTypeRoutes(cfg, paths) {
         newAmount = remainingAmount;
       }
       const { rows: [updated] } = await client.query(
-        `UPDATE ${cfg.table} SET amount = $1, has_split = TRUE WHERE id = $2 RETURNING amount`,
-        [newAmount, originalTransactionId],
+        `UPDATE ${cfg.table} SET amount = $1, has_split = has_split OR $3 WHERE id = $2 RETURNING amount`,
+        [newAmount, originalTransactionId, createdRows.length > 0],
       );
+      if (cfg.categoryTable && originalCategory) {
+        const categoryId = await resolveCategoryNameOrIdToId(client, originalCategory, cfg.categoryTable);
+        await client.query(`UPDATE ${cfg.table} SET category = $1 WHERE id = $2`, [categoryId, originalTransactionId]);
+      }
+
+      const assignments = createdRows
+        .map((row, i) => ({ transactionId: row.id, amount: row.amount, userId: splitTransactions[i].user_id }))
+        .filter((a) => a.userId != null);
+      if (originalUserId != null && !await isAssigned(client, cfg, original)) {
+        assignments.push({ transactionId: originalTransactionId, amount: updated.amount, userId: originalUserId });
+      }
+      await assignToUsers(client, cfg, assignments);
       const allocations = await syncAllocationsToAmount(client, cfg, originalTransactionId, updated.amount);
 
       return { originalAmount, createdRows, signedRemaining: newAmount, allocations };

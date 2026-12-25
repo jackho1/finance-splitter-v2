@@ -22,6 +22,9 @@ A modern expense splitting application built with a React frontend, an Expo (Rea
 - User-friendly React web interface
 - Native mobile app built with Expo / React Native
 - Automated bank feed syncing via Python scripts
+- Savings buckets on the Personal and Offset pages that you can create, archive, merge and restore
+- Split plans that divide recurring deposits between savings, shared costs and extra repayments
+- Reconciliations that remember which shared transactions a payment covered
 - RESTful API backend
 - PostgreSQL database integration
 
@@ -207,6 +210,32 @@ npx expo start --clear     # clear the Metro bundler cache (use if you hit stale
 ## 📱 Mobile Web Interface
 
 The React web application is responsive and can also be accessed on mobile devices through any modern browser at the same URL as the desktop version.
+
+## 🪣 Buckets, Split Plans and Reconciliations
+
+The tables for these features are created automatically when the backend starts.
+
+### Buckets (Personal and Offset pages → Manage Buckets)
+
+- Deleting an empty bucket removes it. Any other bucket is **archived**: its transactions stay in it, and a remaining balance is moved to a bucket of your choice with a pair of transfer transactions.
+- **Merging** recategorises all transactions into another bucket instead. Restoring the merged bucket brings them back.
+- A bucket that is used by an auto rule, split group, split plan or the negative bucket setting cannot be deleted until you change that.
+
+### Split plans (Offset page)
+
+A plan splits a deposit that each contributor makes regularly. For example, two people each deposit $4,000, put $1,000 into their own savings and share a $4,234 mortgage repayment. That leaves $1,766, so each adds $883 to the extra repayments bucket.
+
+1. Choose **Add Split Plan**, left of the Savings Buckets title. Contributors are the active users of the app. For each one, enter the deposit, a piece of its bank description (such as the account number) and the amounts to put aside.
+2. Add the shared costs. With part of the payment's bank description, the page tells you when the amount changes.
+3. Choose the bucket for what is left over, and whether everyone adds the same amount or keeps their own leftover.
+
+Matching deposits that have no category yet are listed with their split under the **Split Plans** button, which shows how many are waiting. Press **Split**, or turn on automatic splitting in the plan. Every part is assigned to the contributor, and so is the deposit itself unless it has a label already. The parts are named after the month, e.g. "Dec 26"; deposits from the 25th onwards count for the next month.
+
+### Reconciliations (Transactions page)
+
+**Mark as Paid Off** saves the date range, the exact transactions and what everyone owes. When you split the payment on the Personal page, it is recognised by its amount and split using the reconciled transactions, so you do not need to remember the dates. The split dialog also shows the reconciliation's notes, and lets you choose another one. Past reconciliations can be viewed and undone with the **Reconciliations** button.
+
+**Mark as Unpaid** does the opposite for the transactions shown, for example after marking the wrong ones. It also takes them out of their reconciliations, and deletes a reconciliation that has nothing left.
 
 ## 🧪 Testing
 

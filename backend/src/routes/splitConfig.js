@@ -243,10 +243,13 @@ router.delete('/transactions/:id/split-config', asyncRoute(async (req, res) => {
        GROUP BY tsc.id`,
       [id, transactionType.id],
     );
-    if (!rows.length) throw Object.assign(new Error('Split configuration not found for this transaction'), { status: 404 });
-    const cfg = rows[0];
-    // Older rows also carry a legacy label, which clients fall back to once the split is gone
+    // Older rows also carry a legacy label (some have only that), which clients fall back to once the split is gone
     if (transaction.label) await client.query(`UPDATE ${table} SET label = NULL WHERE id = $1`, [id]);
+    if (!rows.length) {
+      if (transaction.label) return { audit_id: null, count: 0, table_used: table };
+      throw Object.assign(new Error('Split configuration not found for this transaction'), { status: 404 });
+    }
+    const cfg = rows[0];
 
     await client.query(
       `INSERT INTO transaction_split_audit

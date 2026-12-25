@@ -20,6 +20,12 @@ import { optimizedHandleOffsetUpdate } from './utils/updateHandlers';
 import { getLabelFilterOptions, getLabelDropdownOptions } from './utils/getLabelFilterOptions';
 import { toLocalDateString } from './utils/dates';
 import { roundToCents, sumAmounts } from './utils/money';
+import { summarizeBuckets, withCurrentOption } from './utils/buckets';
+import { buildDepositSplit, findPendingDeposits } from './utils/splitPlan';
+import { notify, notifyError } from './utils/notify';
+import { useSplitPlans } from './hooks/useSplitPlans';
+import { ManageBucketsModal } from './components/ManageBucketsModal';
+import { SplitPlansButton } from './components/SplitPlansButton';
 import {
   createDragImage,
   handleDragOverWithReorder,
@@ -305,6 +311,8 @@ const OffsetTransactions = ({ helpTextVisible }) => {
   const [isTransactionsLoading, setIsTransactionsLoading] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [availableCategories, setAvailableCategories] = useState([]);
+  const [archivedCategories, setArchivedCategories] = useState([]);
+  const [showBuckets, setShowBuckets] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState([]);
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
@@ -453,6 +461,9 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     label: ''
   }]);
   const [isSavingSplit, setIsSavingSplit] = useState(false);
+  // Split plan outcome the split form was filled with; its bucket and user also apply to the original
+  const [splitFromPlan, setSplitFromPlan] = useState(null);
+  const { plans: splitPlans, savePlan, deletePlan } = useSplitPlans();
 
   // Add state for expanded row
   const [expandedRow, setExpandedRow] = useState(null);
@@ -509,23 +520,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
   // Initialize or update category order when transactions change
   useEffect(() => {
     if (transactions.length > 0) {
-      // Calculate category data
-      const categoryData = transactions.reduce((acc, transaction) => {
-        const category = transaction.category || 'Uncategorized';
-        if (!acc[category]) {
-          acc[category] = {
-            total: 0,
-            count: 0
-          };
-        }
-        const amount = typeof transaction.amount === 'number' ?
-          transaction.amount : parseFloat(transaction.amount) || 0;
-        acc[category].total += amount;
-        acc[category].count += 1;
-        return acc;
-      }, {});
-
-      const currentCategories = Object.keys(categoryData);
+      const currentCategories = Object.keys(summarizeBuckets(transactions, availableCategories, archivedCategories));
 
       // Get the current saved order
       const savedOrder = localStorage.getItem(CATEGORY_ORDER_KEY);
@@ -561,7 +556,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
         setCategoryOrder(currentCategories);
       }
     }
-  }, [transactions]); // Remove categoryOrder from dependencies
+  }, [transactions, availableCategories, archivedCategories]); // Remove categoryOrder from dependencies
 
   const filterPopupRef = useRef(null);
 
@@ -575,45 +570,60 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     label: ''
   });
 
-  // Combined useEffect to fetch all initial data sequentially to avoid overwhelming database connections
+  // Load everything this page shows in a single API call. Returns the transactions.
+  const loadOffsetData = async () => {
+    const response = await axios.get(getApiUrl('/offset-initial-data'));
+    if (!response.data.success) {
+      throw new Error(response.data.error || 'Failed to fetch offset initial data');
+    }
+    const { offsetTransactions, offsetCategories, archivedOffsetCategories, users, splitAllocations } = response.data.data;
+
+    // The filter effect derives the filtered lists from the transactions
+    setTransactions(offsetTransactions);
+    setAvailableCategories(offsetCategories);
+    setArchivedCategories(archivedOffsetCategories || []);
+    // Note: We no longer set labels - they are generated dynamically from users
+    setUsers(users || []);
+    setSplitAllocations(splitAllocations || {});
+    // Initialize user preferences cache (prevents multiple API calls)
+    setUserPreferencesCache(users || []);
+    return offsetTransactions;
+  };
+
   useEffect(() => {
-    const fetchInitialData = async () => {
-      setIsTransactionsLoading(true);
-
-      try {
-        // Single API call to get all offset initial data
-        const response = await axios.get(getApiUrl('/offset-initial-data'));
-
-        if (response.data.success) {
-          const { offsetTransactions, offsetCategories, labels, users, splitAllocations } = response.data.data;
-
-          // Set all data from the combined response
-          setTransactions(offsetTransactions);
-          setFilteredTransactions(offsetTransactions);
-          setAllFilteredTransactions(offsetTransactions);
-          setIsTransactionsLoading(false);
-
-          setAvailableCategories(offsetCategories);
-
-          // Note: We no longer set labels - they are generated dynamically from users
-
-          // New: Set users and split allocations
-          setUsers(users || []);
-          setSplitAllocations(splitAllocations || {});
-
-          // Initialize user preferences cache (prevents multiple API calls)
-          setUserPreferencesCache(users || []);
-        } else {
-          throw new Error(response.data.error || 'Failed to fetch offset initial data');
-        }
-      } catch (error) {
-        console.error('Error fetching offset initial data:', error);
-        setIsTransactionsLoading(false);
-      }
-    };
-
-    fetchInitialData();
+    setIsTransactionsLoading(true);
+    loadOffsetData()
+      .catch(error => console.error('Error fetching offset initial data:', error))
+      .finally(() => setIsTransactionsLoading(false));
   }, []);
+
+  // Split deposits the way their split plans say, then show the result
+  const applyDepositSplits = async (deposits) => {
+    let splitCount = 0;
+    let failure = null;
+    for (const { transaction, split } of deposits) {
+      try {
+        await axios.post(getApiUrl('/offset-transactions/split'), {
+          originalTransactionId: transaction.id,
+          originalCategory: split.category,
+          originalUserId: split.user_id,
+          remainingAmount: split.remainingAmount,
+          splitTransactions: split.splits
+        });
+        splitCount += 1;
+      } catch (error) {
+        failure = error;
+      }
+    }
+
+    try {
+      await loadOffsetData();
+    } catch (error) {
+      failure = failure || error;
+    }
+    if (splitCount) notify(`Split ${splitCount} deposit${splitCount === 1 ? '' : 's'} into your buckets`);
+    if (failure) notifyError(failure, 'Not every deposit could be split. Please try again.');
+  };
 
   // Close filter dropdown when clicking outside
   useEffect(() => {
@@ -761,52 +771,11 @@ const OffsetTransactions = ({ helpTextVisible }) => {
           document.body.removeChild(notification);
         }, 3000);
 
-        // Refresh the transactions data - use the full initial data endpoint
-        const transactionsResponse = await axios.get(getApiUrl('/offset-initial-data'));
-        if (transactionsResponse.data.success) {
-          const { offsetTransactions, offsetCategories, labels, users, splitAllocations } = transactionsResponse.data.data;
-          setTransactions(offsetTransactions);
-          setAvailableCategories(offsetCategories);
-          // Note: We no longer set labels - they are generated dynamically from users
-          setUsers(users);
-          setSplitAllocations(splitAllocations);
+        const refreshedTransactions = await loadOffsetData();
 
-          // Reapply filters to new data where offsetTransactions is in scope
-          let filtered = applyFilters(offsetTransactions, {
-            dateFilter,
-            sortBy: filters.sortBy
-          }, getTransactionLabel);
-
-          if (categoryFilter.length > 0) {
-            filtered = filtered.filter(transaction => {
-              if (categoryFilter.includes(null) && transaction.category === null) {
-                return true;
-              }
-              return categoryFilter.includes(transaction.category);
-            });
-          }
-
-          if (labelFilter.length > 0) {
-            filtered = filtered.filter(transaction => {
-              return labelFilter.includes(transaction.label);
-            });
-          }
-
-          setAllFilteredTransactions(filtered);
-
-          // Apply month filtering for table view
-          let tableFiltered = filtered;
-          if (!dateFilter.startDate && !dateFilter.endDate) {
-            tableFiltered = filtered.filter(transaction => {
-              const date = new Date(transaction.date);
-              return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-            });
-          }
-
-          setFilteredTransactions(tableFiltered);
-        } else {
-          throw new Error(transactionsResponse.data.error || 'Failed to refresh data');
-        }
+        const automaticDeposits = findPendingDeposits(splitPlans.filter(plan => plan.auto_apply), refreshedTransactions)
+          .filter(deposit => !deposit.split.error);
+        if (automaticDeposits.length) await applyDepositSplits(automaticDeposits);
 
       } else {
         // Show error notification
@@ -1389,8 +1358,8 @@ const OffsetTransactions = ({ helpTextVisible }) => {
               }}
               autoFocus
             >
-              <option value="">Select a category</option>
-              {availableCategories.map(category => (
+              <option value="">None</option>
+              {withCurrentOption(availableCategories, transaction.category).map(category => (
                 <option key={category} value={category}>{category}</option>
               ))}
             </select>
@@ -1420,7 +1389,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
               }}
               autoFocus
             >
-              {getLabelDropdownOptions(users).map(option => (
+              {getLabelDropdownOptions(users, getEditValue(transaction, 'label')).map(option => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -1650,7 +1619,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                 <TableDropdownMenu
                   isActive={activeFilterColumn === 'category'}
                   onClose={() => setActiveFilterColumn(null)}
-                  availableOptions={availableCategories.concat(transactions.some(t => !t.category) ? [null] : [])}
+                  availableOptions={availableCategories.concat(archivedCategories, transactions.some(t => !t.category) ? [null] : [])}
                   selectedOptions={categoryFilter}
                   onChange={handleCategoryFilterChange}
                   onClear={() => setCategoryFilter([])}
@@ -2029,13 +1998,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       localStorage.removeItem(CATEGORY_ORDER_KEY);
 
       // Reset to alphabetical order or original order
-      const categoryData = transactions.reduce((acc, transaction) => {
-        const category = transaction.category || 'Uncategorized';
-        if (!acc[category]) acc[category] = true;
-        return acc;
-      }, {});
-
-      const defaultOrder = Object.keys(categoryData).sort();
+      const defaultOrder = Object.keys(summarizeBuckets(transactions, availableCategories, archivedCategories)).sort();
       setCategoryOrder(defaultOrder);
 
       // Show notification
@@ -2068,7 +2031,33 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       category: '',
       label: ''
     }]);
+    setSplitFromPlan(null);
     setIsSplitting(true);
+  };
+
+  // Fill the split form with the outcome of a split plan
+  const fillSplitForm = (split) => {
+    const label = users.find(user => user.id === split.user_id)?.display_name || '';
+    setSplitTransactions(split.splits.map(({ description, amount, category }) => (
+      { description, amount: String(amount), category, label }
+    )));
+    setSplitFromPlan(split);
+  };
+
+  const handleAdjustDeposit = ({ transaction, split }) => {
+    handleSplitTransaction(transaction);
+    fillSplitForm(split);
+  };
+
+  const handleFillFromPlan = (planIndex, contributorIndex) => {
+    const split = buildDepositSplit(splitPlans[planIndex], contributorIndex, transactionToSplit);
+    if (split.error) {
+      showErrorNotification(split.error);
+    } else if (!split.splits.length) {
+      showErrorNotification(`This plan puts the whole deposit in ${split.category}. Set its category instead of splitting it.`);
+    } else {
+      fillSplitForm(split);
+    }
   };
 
   const handleSplitChange = (index, field, value) => {
@@ -2163,6 +2152,8 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       const splitData = {
         originalTransactionId: transactionToSplit.id,
         remainingAmount: calculateRemainingAmount(),
+        originalCategory: splitFromPlan?.category,
+        originalUserId: splitFromPlan?.user_id,
         splitTransactions: splitTransactions.map(split => ({
           date: transactionToSplit.date, // Use the same date as original
           description: split.description,
@@ -2425,22 +2416,33 @@ const OffsetTransactions = ({ helpTextVisible }) => {
               marginBottom: '20px',
               position: 'relative',
             }}>
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr',
-                alignItems: 'center',
-                marginBottom: '12px'
-              }}>
-                <div></div>
+              <div className="bucket-header">
+                {/* Automation button container - left side, like the Personal page */}
+                <div className="bucket-header-buttons">
+                  <SplitPlansButton
+                    plans={splitPlans}
+                    buckets={availableCategories}
+                    transactions={transactions}
+                    users={users.filter(user => user.username !== 'default' && user.is_active)}
+                    onSavePlan={savePlan}
+                    onDeletePlan={deletePlan}
+                    onSplit={applyDepositSplits}
+                    onAdjust={handleAdjustDeposit}
+                  />
+                </div>
                 <h2 className="section-title" style={{ margin: 0, textAlign: 'center' }}>Savings Buckets</h2>
 
                 {/* Settings and Reset Button Container */}
-                <div style={{
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end'
-                }}>
+                <div className="bucket-header-buttons">
+                  <button
+                    onClick={() => setShowBuckets(true)}
+                    className="modern-button"
+                    style={{ marginRight: 0, padding: '6px 12px' }}
+                    title="Create, delete and restore buckets"
+                  >
+                    Manage Buckets
+                  </button>
+
                   {/* Settings Button */}
                   <button
                     onClick={() => setShowSettings(true)}
@@ -2494,22 +2496,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
               {(() => {
                 try {
                   // Calculate raw category totals first
-                  const rawCategoryData = transactions.reduce((acc, transaction) => {
-                    const category = transaction.category || 'Uncategorized';
-                    const amount = typeof transaction.amount === 'number' ?
-                      transaction.amount : parseFloat(transaction.amount) || 0;
-
-                    if (!acc[category]) {
-                      acc[category] = {
-                        total: 0,
-                        count: 0
-                      };
-                    }
-                    acc[category].total += amount;
-                    acc[category].count += 1;
-
-                    return acc;
-                  }, {});
+                  const rawCategoryData = summarizeBuckets(transactions, availableCategories, archivedCategories);
 
                   // New offsetting logic - keep negatives but adjust offset bucket
                   const categoryData = { ...rawCategoryData };
@@ -3743,9 +3730,27 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                 }}>
                   {calculateRemainingAmount() === 0
                     ? '✓ Fully allocated'
-                    : 'Will remain on original'}
+                    : `Will remain on original${splitFromPlan ? ` in ${splitFromPlan.category}` : ''}`}
                 </span>
               </div>
+
+              {splitPlans.length > 0 && parseFloat(transactionToSplit.amount) > 0 && (
+                <label className="app-field" style={{ marginBottom: '16px' }}>
+                  Fill from a split plan
+                  <select
+                    className="app-input"
+                    value=""
+                    onChange={(e) => handleFillFromPlan(...e.target.value.split('-').map(Number))}
+                  >
+                    <option value="">Choose a contributor...</option>
+                    {splitPlans.flatMap((plan, planIndex) => plan.contributors.map((contributor, contributorIndex) => (
+                      <option key={`${plan.id}-${contributorIndex}`} value={`${planIndex}-${contributorIndex}`}>
+                        {plan.name}: {contributor.name}
+                      </option>
+                    )))}
+                  </select>
+                </label>
+              )}
 
               {/* Split Transactions - More Compact */}
               <div style={{
@@ -4026,6 +4031,15 @@ const OffsetTransactions = ({ helpTextVisible }) => {
 
       {/* Transactions table with modern styling */}
       {renderTransactionsTable()}
+
+      {showBuckets && (
+        <ManageBucketsModal
+          account="offset"
+          extraUses={selectedNegativeOffsetBucket ? { [selectedNegativeOffsetBucket]: 'the negative bucket setting' } : {}}
+          onChanged={loadOffsetData}
+          onClose={() => setShowBuckets(false)}
+        />
+      )}
     </div>
   );
 };
