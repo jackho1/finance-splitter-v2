@@ -51,7 +51,8 @@ async function insertAllocations(client, splitId, allocations, userMap) {
   const { rows: inserted } = await client.query(
     `INSERT INTO transaction_split_allocations (${columns}) VALUES ${placeholders} RETURNING *`, values,
   );
-  return inserted.map((r) => ({ ...r, ...(userMap.get(r.user_id) || {}) }));
+  // pg returns NUMERIC as a string; clients add these amounts up
+  return inserted.map((r) => ({ ...r, amount: parseFloat(r.amount), ...(userMap.get(r.user_id) || {}) }));
 }
 
 /** Validate requested users are active; returns [rows, mapById]. */
@@ -244,6 +245,8 @@ router.delete('/transactions/:id/split-config', asyncRoute(async (req, res) => {
     );
     if (!rows.length) throw Object.assign(new Error('Split configuration not found for this transaction'), { status: 404 });
     const cfg = rows[0];
+    // Older rows also carry a legacy label, which clients fall back to once the split is gone
+    if (transaction.label) await client.query(`UPDATE ${table} SET label = NULL WHERE id = $1`, [id]);
 
     await client.query(
       `INSERT INTO transaction_split_audit

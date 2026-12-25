@@ -66,13 +66,11 @@ export const RunningTotalDisplay: React.FC<RunningTotalDisplayProps> = ({
       const allocations = splitAllocations[transaction.id];
       if (!allocations || allocations.length === 0) return;
 
-      const transactionAmount = Math.abs(parseFloat(transaction.amount) || 0);
-      
       allocations.forEach(allocation => {
         const user = users.find(u => u.id === allocation.user_id);
         if (user && user.display_name in userTotals) {
-          const allocationAmount = parseFloat(allocation.amount) || 0;
-          userTotals[user.display_name] += Math.abs(allocationAmount);
+          // Expenses are negative; refunds are positive and reduce the total (as on the web app)
+          userTotals[user.display_name] -= parseFloat(allocation.amount) || 0;
         }
       });
     });
@@ -83,6 +81,8 @@ export const RunningTotalDisplay: React.FC<RunningTotalDisplayProps> = ({
   const totalSpend = useMemo(() => {
     return Object.values(totals).reduce((sum, amount) => sum + amount, 0);
   }, [totals]);
+
+  const formatAmount = (amount: number) => `${amount < 0 ? '-' : ''}$${Math.abs(amount).toFixed(2)}`;
 
   const theme = useMemo(() => ({
     background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.02)',
@@ -129,7 +129,7 @@ export const RunningTotalDisplay: React.FC<RunningTotalDisplayProps> = ({
                   { color: amount >= 0 ? theme.positiveColor : theme.negativeColor }
                 ]}
               >
-                ${amount.toFixed(2)}
+                {formatAmount(amount)}
               </Text>
             </View>
           );
@@ -146,7 +146,7 @@ export const RunningTotalDisplay: React.FC<RunningTotalDisplayProps> = ({
                 { color: totalSpend >= 0 ? theme.positiveColor : theme.negativeColor }
               ]}
             >
-              ${totalSpend.toFixed(2)}
+              {formatAmount(totalSpend)}
             </Text>
           </View>
         )}

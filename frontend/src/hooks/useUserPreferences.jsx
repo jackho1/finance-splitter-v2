@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { getApiUrl } from '../utils/apiUtils';
 import { USER_COLOR_OPACITIES, THEME_OPTIONS } from '../utils/colorConstants';
+import { initThemeFromPreferences } from '../utils/theme';
 
 // Move defaultPreferences outside the component to prevent recreation on every render
 const createDefaultPreferences = (userId) => ({
@@ -177,6 +178,7 @@ const useUserPreferences = (userId) => {
           data.secondary = { ...data.secondary, a: USER_COLOR_OPACITIES.BACKGROUND };
         }
         setPreferences(data);
+        initThemeFromPreferences(data.theme);
       } else {
         setError(response.data.error || 'Failed to fetch preferences');
         setPreferences(defaultPreferences);

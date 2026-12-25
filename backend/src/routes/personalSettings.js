@@ -2,7 +2,7 @@ const express = require('express');
 const { pool } = require('../db');
 const {
   asyncRoute, ok, badRequest, parseUserId,
-  valuesAreEqual, arraysAreEqual, buildSetClause,
+  getFieldType, valuesAreEqual, arraysAreEqual, buildSetClause,
 } = require('../helpers');
 
 const router = express.Router();
@@ -16,6 +16,7 @@ const ALLOWED = [
   'last_auto_distribution_month',
   'personal_split_enabled',
   'personal_split_default_days',
+  'balance_subtraction',
 ];
 
 const DEFAULTS = {
@@ -27,6 +28,7 @@ const DEFAULTS = {
   last_auto_distribution_month: null,
   personal_split_enabled: false,
   personal_split_default_days: 7,
+  balance_subtraction: null,
 };
 
 function parseCategoryOrder(row) {
@@ -50,6 +52,11 @@ router.put('/personal-settings/:userId', asyncRoute(async (req, res) => {
   const userId = parseUserId(req.params.userId);
   const updates = req.body;
 
+  const { balance_subtraction: subtraction } = updates;
+  if (subtraction !== undefined && subtraction !== null && !Number.isFinite(subtraction)) {
+    return badRequest(res, 'balance_subtraction must be a number, or null to use the .env value');
+  }
+
   const { rows: existing } = await pool.query('SELECT * FROM personal_settings WHERE user_id = $1', [userId]);
   const current = existing.length ? parseCategoryOrder({ ...existing[0] }) : null;
 
@@ -61,7 +68,7 @@ router.put('/personal-settings/:userId', asyncRoute(async (req, res) => {
       if (!arraysAreEqual(cur, v)) validUpdates[k] = JSON.stringify(v);
     } else {
       const cur = current ? current[k] : null;
-      if (!valuesAreEqual(cur, v)) validUpdates[k] = v;
+      if (!valuesAreEqual(cur, v, getFieldType(k))) validUpdates[k] = v;
     }
   }
 

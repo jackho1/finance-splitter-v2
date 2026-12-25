@@ -460,9 +460,10 @@
 
   - Add ability to export table data as excel
 
-- [ ] **Total Summary Calc Bug **:
+- [x] **Total Summary Calc Bug **:
 
   - Fix a bug here whereby if a split amount is updated, it currently does not update the actual amounts saved in split_transaction_allocations which is where the total calculation values are truly determined.
+  - Implemented: the backend re-divides a transaction's split allocations whenever its amount changes (edit or split). Also fixed labels being assigned to the wrong split when splitting into two or more.
 
 - [ ] **Containerize project into docker **:
 
@@ -472,9 +473,10 @@
 
   - Offset webpage category filtering only partially works.
 
-- [ ] **When web app is initialized, check if dark mode is selected= **:
+- [x] **When web app is initialized, check if dark mode is selected= **:
 
   - Bug exists where dark mode is selected but upon web page load, it uses light mode.
+  - Implemented: a browser with no theme of its own now uses the one saved in user_preferences.
 
 - [ ] **Filter by label stil failing **:
 
@@ -483,3 +485,26 @@
 - [ ] **Add full CRUD API + UI for Savings Bucket category creation **:
 
   - As above
+
+- [ ] **Additional Data Insights **:
+
+  - When auto-splitting personal transactions, give users the ability to view the sub-transactions under each transaction linked i.e., a cost breakdown for each transcation from shared transactions
+
+- [x] **Show Unpaid Transactions Only **:
+
+  - Be able to filter transactions that haven't been marked as paid yet
+  - Implemented: "Unpaid only" button above the Transactions table; combines with every other filter.
+
+- [ ] **Public Transport Transaction Assessment **:
+
+  - Figure out how public transport transactions are accounted for, as they are normally debited after a couple of days. Do they create duplicate transactions in this system as a result?
+
+- [x] **Allow me to filter on unpaid transactions only **:
+
+  - Allow users to filter on unpaid transactions
+  - Implemented: see "Show Unpaid Transactions Only".
+
+- [x] **Date input filtered once enter key is pressed **:
+
+  - Current issue where every keyed date value updates the list view which causes a lot of lag. This is to update the date filter to only apply after the user has finished entering their dates.
+  - Implemented: dates apply on Enter or the Apply button, on all three transaction pages.

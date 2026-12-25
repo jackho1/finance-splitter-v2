@@ -76,7 +76,8 @@ export function KeyboardAwareBottomSheet({
       <BottomSheetScrollView
         ref={scrollViewRef}
         style={[styles.scrollView, style]}
-        contentContainerStyle={[
+        // Flattened: the bottom sheet only combines the first two styles of an array
+        contentContainerStyle={StyleSheet.flatten([
           styles.contentContainer,
           contentContainerStyle,
           {
@@ -86,7 +87,7 @@ export function KeyboardAwareBottomSheet({
               ? keyboardHeight + 40  // Extra padding for visibility
               : 40, // Default padding when no keyboard
           },
-        ]}
+        ])}
         showsVerticalScrollIndicator={showsVerticalScrollIndicator}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}

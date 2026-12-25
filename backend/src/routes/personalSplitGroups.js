@@ -103,14 +103,15 @@ router.post('/personal-split-mapping', asyncRoute(async (req, res) => {
     if (!g.length) throw Object.assign(new Error('Personal split group not found or does not belong to user'), { status: 400 });
     if (!budget_categories.length) return [];
 
-    // Single bulk insert with conflict-skip
-    const ph = budget_categories.map((_, i) => `($1,$2,$${i + 3})`).join(',');
+    // Skip existing mappings by hand: ON CONFLICT needs a unique constraint that not every database has
     const { rows } = await client.query(
       `INSERT INTO personal_split_mapping (user_id, personal_split_group_id, budget_category)
-       VALUES ${ph}
-       ON CONFLICT (user_id, personal_split_group_id, budget_category) DO NOTHING
+       SELECT $1, $2, c FROM (SELECT DISTINCT UNNEST($3::text[]) AS c) cats
+        WHERE NOT EXISTS (
+          SELECT 1 FROM personal_split_mapping m
+           WHERE m.user_id = $1 AND m.personal_split_group_id = $2 AND m.budget_category = c)
        RETURNING *`,
-      [user_id, personal_split_group_id, ...budget_categories],
+      [user_id, personal_split_group_id, budget_categories],
     );
     return rows;
   });

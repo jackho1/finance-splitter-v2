@@ -4,6 +4,8 @@ import { useUserPreferencesContext } from '../contexts/UserPreferencesContext';
 import { getApiUrl } from '../utils/apiUtils';
 import { updateUserColorStyles, updateUserTotalColors, setUserPreferencesCache } from '../utils/userColorStyles';
 import { USER_COLOR_OPACITIES, THEME_OPTIONS } from '../utils/colorConstants';
+import { getActiveTheme, getStoredTheme, previewTheme, saveTheme } from '../utils/theme';
+import useTheme from '../hooks/useTheme';
 
 /**
  * User Preferences Modal Component
@@ -17,18 +19,27 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
     hexToRgba,
     currentUserId,
     users,
+    setUsers,
     loading: preferencesLoading
   } = useUserPreferencesContext();
 
   const [selectedUserId, setSelectedUserId] = useState(currentUserId);
   const [localPreferences, setLocalPreferences] = useState(preferences);
-  const [globalTheme, setGlobalTheme] = useState('light');
   const [saving, setSaving] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [loadingUserPrefs, setLoadingUserPrefs] = useState(false);
+  // The radio buttons mirror the theme on screen, so picking one is a live preview
+  const activeTheme = useTheme();
   
   // Default opacity for the primary color
   const DEFAULT_OPACITY = USER_COLOR_OPACITIES.BACKGROUND;
+
+  // Closing without saving puts back the theme from before any preview
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const themeOnOpen = getActiveTheme();
+    return () => previewTheme(getStoredTheme() || themeOnOpen);
+  }, [isOpen]);
 
   // Update selected user when currentUserId changes
   useEffect(() => {
@@ -56,8 +67,6 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
           user_id: userId,
           primary: primaryColor
         });
-        // Keep theme separate - it's global
-        setGlobalTheme(userPrefs.theme || THEME_OPTIONS.LIGHT);
       }
     } catch (error) {
       console.error('Error loading user preferences:', error);
@@ -90,7 +99,6 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
         user_id: preferences.user_id,
         primary: primaryColor
       });
-      setGlobalTheme(preferences.theme || THEME_OPTIONS.LIGHT);
     }
   }, [preferences, selectedUserId, currentUserId]);
 
@@ -118,7 +126,7 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
         primary: localPreferences.primary,
         // Keep backward compatibility by saving the primary color as secondary too
         secondary: localPreferences.primary,
-        theme: globalTheme // Include theme in the save
+        theme: activeTheme // Include theme in the save
       };
 
       const response = await axios.put(
@@ -127,6 +135,8 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
       );
 
       if (response.data.success) {
+        saveTheme(activeTheme);
+
         // If we're editing the current user, update the context
         if (selectedUserId === currentUserId) {
           updatePreferences(response.data.data);
@@ -146,6 +156,9 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
               }
               return user;
             });
+            
+            // Keep them, or saving another user next would bring the old colors back
+            setUsers(updatedUsers);
             
             // Update the preferences cache with the new data
             setUserPreferencesCache(updatedUsers);
@@ -175,7 +188,7 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
       user_id: selectedUserId,
       primary: { r: 54, g: 162, b: 235, a: DEFAULT_OPACITY }
     });
-    setGlobalTheme(THEME_OPTIONS.LIGHT);
+    previewTheme(THEME_OPTIONS.LIGHT);
   };
 
   // Cancel changes
@@ -183,11 +196,6 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
     // Reset to original preferences
     if (selectedUserId && isOpen) {
       loadPreferencesForUser(selectedUserId);
-    }
-    // If we're editing the current user, revert theme changes
-    if (selectedUserId === currentUserId && preferences.theme) {
-      document.documentElement.classList.remove('theme-light', 'theme-dark');
-      document.documentElement.classList.add(`theme-${preferences.theme}`);
     }
     onClose();
   };
@@ -531,19 +539,19 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
                     padding: '8px 16px',
                     borderRadius: '6px',
                     border: '1px solid var(--color-border)',
-                    backgroundColor: globalTheme === themeOption.value ? 'var(--color-backgroundHover)' : 'var(--color-backgroundSecondary)',
+                    backgroundColor: activeTheme === themeOption.value ? 'var(--color-backgroundHover)' : 'var(--color-backgroundSecondary)',
                     transition: 'all 0.2s',
                     minWidth: '120px',
                     justifyContent: 'flex-start'
                   }}
                   onMouseOver={e => {
-                    if (globalTheme !== themeOption.value) {
+                    if (activeTheme !== themeOption.value) {
                       e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)';
                       e.currentTarget.style.borderColor = 'var(--color-borderSecondary)';
                     }
                   }}
                   onMouseOut={e => {
-                    if (globalTheme !== themeOption.value) {
+                    if (activeTheme !== themeOption.value) {
                       e.currentTarget.style.backgroundColor = 'var(--color-backgroundSecondary)';
                       e.currentTarget.style.borderColor = 'var(--color-border)';
                     }
@@ -553,15 +561,8 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
                     type="radio"
                     name="theme"
                     value={themeOption.value}
-                    checked={globalTheme === themeOption.value}
-                    onChange={(e) => {
-                      const newTheme = e.target.value;
-                      setGlobalTheme(newTheme);
-                      // Apply theme immediately for preview
-                      document.documentElement.classList.remove('theme-light', 'theme-dark');
-                      document.documentElement.classList.add(`theme-${newTheme}`);
-                      localStorage.setItem('theme', newTheme);
-                    }}
+                    checked={activeTheme === themeOption.value}
+                    onChange={(e) => previewTheme(e.target.value)}
                     style={{
                       margin: 0,
                       width: '16px',
@@ -574,7 +575,7 @@ const UserPreferencesModal = ({ isOpen, onClose }) => {
                   <span style={{
                     fontSize: '14px',
                     color: 'var(--color-text)',
-                    fontWeight: globalTheme === themeOption.value ? '600' : '400'
+                    fontWeight: activeTheme === themeOption.value ? '600' : '400'
                   }}>
                     {themeOption.label}
                   </span>

@@ -67,6 +67,11 @@ const calculateCategorySpendWithAllocations = (spend, category, users, splitAllo
   return categorySpend;
 };
 
+// Amount spent in a category as a positive number. Transactions carry expenses as negative
+// amounts, so a month with more refunds than expenses comes out below zero.
+const getAmountSpent = (spend, category, users, splitAllocations) =>
+  category === 'Mortgage' ? 3000 : -calculateCategorySpendWithAllocations(spend, category, users, splitAllocations);
+
 // Progressive color function for budget progress
 const getProgressColor = (percentage) => {
   // Clamp percentage between 0 and 150 for color calculation
@@ -134,8 +139,12 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
   const [categoryMappings, setCategoryMappings] = useState({});
   const [categoryOrder, setCategoryOrder] = useState(() => {
     // Initialize from localStorage or use empty array
-    const savedOrder = localStorage.getItem('categoryOrder');
-    return savedOrder ? JSON.parse(savedOrder) : [];
+    try {
+      const savedOrder = JSON.parse(localStorage.getItem('categoryOrder'));
+      return Array.isArray(savedOrder) ? savedOrder : [];
+    } catch {
+      return [];
+    }
   });
   const [loading, setLoading] = useState(true);
   
@@ -188,7 +197,7 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
           const budgetsObj = {};
           const categories = [];
           budgetCategories.forEach(item => {
-            budgetsObj[item.category] = item.budget;
+            budgetsObj[item.category] = parseFloat(item.budget) || 0;
             categories.push(item.category);
           });
           setBudgets(budgetsObj);
@@ -220,33 +229,19 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
     }
   }, [transactions, budgets, currentMonth, currentYear, categoryMappings, categoryOrder, users, splitAllocations]);
 
-  // Update category order when budgets are loaded
+  // Bring the saved order in line with the budget categories that exist now
   useEffect(() => {
-    if (budgetCategories.length > 0 && categoryOrder.length === 0) {
-      const categories = budgetCategories.map(bc => bc.category);
-      const savedOrder = localStorage.getItem('categoryOrder');
-      
-      if (savedOrder) {
-        try {
-          const parsedOrder = JSON.parse(savedOrder);
-          // Validate that saved order contains valid categories
-          const validCategories = parsedOrder.filter(cat => categories.includes(cat));
-          // Add any new categories that aren't in saved order
-          const newCategories = categories.filter(cat => !validCategories.includes(cat));
-          const finalOrder = [...validCategories, ...newCategories];
-          setCategoryOrder(finalOrder);
-          localStorage.setItem('categoryOrder', JSON.stringify(finalOrder));
-        } catch (error) {
-          console.error('Error parsing saved category order:', error);
-          setCategoryOrder(categories);
-          localStorage.setItem('categoryOrder', JSON.stringify(categories));
-        }
-      } else {
-        setCategoryOrder(categories);
-        localStorage.setItem('categoryOrder', JSON.stringify(categories));
-      }
-    }
-  }, [budgetCategories, categoryOrder.length]);
+    if (budgetCategories.length === 0) return;
+    const categories = budgetCategories.map(bc => bc.category);
+    setCategoryOrder(prev => {
+      const kept = prev.filter(cat => categories.includes(cat));
+      const added = categories.filter(cat => !kept.includes(cat));
+      if (added.length === 0 && kept.length === prev.length) return prev;
+      const order = [...kept, ...added];
+      localStorage.setItem('categoryOrder', JSON.stringify(order));
+      return order;
+    });
+  }, [budgetCategories]);
 
   // Updated calculateMonthlySpend function that uses the new user management system
   const calculateMonthlySpend = () => {
@@ -304,7 +299,7 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
     const filteredCategories = categoryOrder.filter(cat => cat !== 'Mortgage');
     const budgetData = filteredCategories.map(label => budgets[label]);
     const spendData = filteredCategories.map(label => {
-      return Math.abs(calculateCategorySpendWithAllocations(monthlySpend, label, users, splitAllocations));
+      return Math.max(0, getAmountSpent(monthlySpend, label, users, splitAllocations));
     });
     return {
       labels: filteredCategories,
@@ -443,7 +438,7 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
     monthlySpendCategories.forEach(category => {
       if (budgets[category] !== undefined) {
         // Use helper function for consistent calculation
-        monthlySpendTotal += Math.abs(calculateCategorySpendWithAllocations(spend, category, users, splitAllocations));
+        monthlySpendTotal += getAmountSpent(spend, category, users, splitAllocations);
         monthlyBudgetTotal += parseFloat(budgets[category]) || 0;
       }
     });
@@ -454,11 +449,7 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
     
     categoryOrder.forEach(category => {
       if (budgets[category] !== undefined) {
-        if (category === 'Mortgage') {
-          totalSpendAmount += 3000;
-        } else {
-          totalSpendAmount += Math.abs(calculateCategorySpendWithAllocations(spend, category, users, splitAllocations));
-        }
+        totalSpendAmount += getAmountSpent(spend, category, users, splitAllocations);
         totalBudgetAmount += parseFloat(budgets[category]) || 0;
       }
     });
@@ -1094,27 +1085,20 @@ const Budgets = ({ helpTextVisible = true, onChartClick }) => {
             </tr>
           </thead>
           <tbody>
-            {categoryOrder.map((category, index) => {
+            {categoryOrder.filter(category => category in budgets).map((category, index) => {
               const budget = budgets[category];
               
-              // For Mortgage, hardcode the spend as -3000
-              let totalSpend;
-              let remainingBalance;
-              
-              if (category === 'Mortgage') {
-                totalSpend = 3000;
-                remainingBalance = budget - Math.abs(totalSpend);
-              } else {
-                const spend = transactions.length > 0 ? calculateMonthlySpend() : {};
-                totalSpend = calculateCategorySpendWithAllocations(spend, category, users, splitAllocations);
-                remainingBalance = budget - Math.abs(totalSpend);
-              }
+              // Mortgage spend is hardcoded (see getAmountSpent) and shown without a sign
+              const spend = category !== 'Mortgage' && transactions.length > 0 ? calculateMonthlySpend() : {};
+              const amountSpent = getAmountSpent(spend, category, users, splitAllocations);
+              const totalSpend = category === 'Mortgage' ? amountSpent : -amountSpent;
+              const remainingBalance = budget - amountSpent;
               
               // Calculate if this category is over budget for styling
-              const isOverBudget = Math.abs(totalSpend) > budget;
+              const isOverBudget = amountSpent > budget;
               
               // Calculate progress percentage
-              const progressPercentage = budget !== 0 ? (Math.abs(totalSpend) / budget) * 100 : 0;
+              const progressPercentage = budget > 0 ? (Math.max(0, amountSpent) / budget) * 100 : 0;
               
               // Generate a stable color based on category name
               const getColorFromString = (str) => {

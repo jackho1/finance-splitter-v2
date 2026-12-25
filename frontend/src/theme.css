@@ -142,32 +142,28 @@ body {
   padding: 0;
 }
 
-/* Table theme styles.
-   Wrapped in :where() so the tag-level specificity is 0 — this lets
-   Tailwind utility classes on the new shadcn Table win without needing
-   !important, while still defaulting the legacy modern-table tables to
-   the themed palette. */
-:where(table) {
+/* Table theme styles */
+table {
   background-color: var(--color-backgroundSecondary);
   border-color: var(--color-border);
 }
 
-:where(th) {
+th {
   background-color: var(--color-tableHeader);
   color: var(--color-tableHeaderText);
   border-color: var(--color-border);
 }
 
-:where(td) {
+td {
   color: var(--color-text);
   border-color: var(--color-border);
 }
 
-:where(tr) {
+tr {
   background-color: var(--color-tableRow);
 }
 
-:where(tr:hover) {
+tr:hover {
   background-color: var(--color-tableRowHover);
 }
 

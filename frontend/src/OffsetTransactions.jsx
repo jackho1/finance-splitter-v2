@@ -10,6 +10,7 @@ import {
 
 // Import utility functions
 import { applyFilters } from './utils/filterTransactions';
+import { DateFilterDropdown } from './components/DateFilterDropdown';
 import {
   filterTransactionsByCategoryAndLabel,
   groupSplitTransactions,
@@ -17,6 +18,8 @@ import {
 } from './utils/transactionGrouping';
 import { optimizedHandleOffsetUpdate } from './utils/updateHandlers';
 import { getLabelFilterOptions, getLabelDropdownOptions } from './utils/getLabelFilterOptions';
+import { toLocalDateString } from './utils/dates';
+import { roundToCents, sumAmounts } from './utils/money';
 import {
   createDragImage,
   handleDragOverWithReorder,
@@ -103,7 +106,7 @@ const TableDropdownMenu = ({
     >
       {/* Search field - optional enhancement */}
       {availableOptions.length > 10 && !skipSearch && (
-        <div className="filter-search" style={{ padding: '8px 10px', borderBottom: '1px solid #f0f0f0' }}>
+        <div className="filter-search" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-border)' }}>
           <input
             type="text"
             placeholder="Search..."
@@ -111,7 +114,7 @@ const TableDropdownMenu = ({
               width: '100%',
               padding: '6px 10px',
               fontSize: '13px',
-              border: '1px solid #e5e7eb',
+              border: '1px solid var(--color-inputBorder)',
               borderRadius: '4px',
             }}
           />
@@ -137,7 +140,7 @@ const TableDropdownMenu = ({
                 display: 'flex',
                 alignItems: 'center',
               }}
-              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
+              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)'}
               onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
               onClick={(e) => {
                 e.stopPropagation();
@@ -167,11 +170,11 @@ const TableDropdownMenu = ({
               transition: 'background 0.2s',
               display: 'flex',
               alignItems: 'center',
-              borderTop: '1px solid #f0f0f0',
+              borderTop: '1px solid var(--color-border)',
               marginTop: '4px',
               paddingTop: '8px',
             }}
-            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)'}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
             onClick={(e) => {
               e.stopPropagation();
@@ -184,7 +187,7 @@ const TableDropdownMenu = ({
               onChange={() => { }} // Handled by parent div onClick
               style={{ marginRight: '6px', cursor: 'pointer' }}
             />
-            <span style={{ fontSize: '13px', fontStyle: 'italic', color: '#6b7280' }}>
+            <span style={{ fontSize: '13px', fontStyle: 'italic', color: 'var(--color-textSecondary)' }}>
               {emptyLabel}
             </span>
           </div>
@@ -212,134 +215,6 @@ const TableDropdownMenu = ({
             }}
             style={{
               padding: '3px 6px',
-              backgroundColor: 'transparent',
-              color: '#6b7280',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.target.style.backgroundColor = '#f9fafb';
-              e.target.style.color = '#374151';
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.backgroundColor = 'transparent';
-              e.target.style.color = '#6b7280';
-            }}
-          >
-            Clear
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// Specialized date filter dropdown component
-const DateFilterDropdown = ({
-  isActive,
-  dateFilter,
-  onChange,
-  onClear,
-  dateRange,
-  width = '220px',
-}) => {
-  // Stop clicks from propagating and closing the dropdown
-  const handleClick = (e) => e.stopPropagation();
-
-  if (!isActive) return null;
-
-  return (
-    <div
-      className="filter-dropdown"
-      onClick={handleClick}
-      style={{
-        position: 'absolute',
-        top: '100%',
-        zIndex: 1000,
-        background: 'var(--color-backgroundElevated)',
-        border: '1px solid var(--color-border)',
-        borderRadius: '6px',
-        boxShadow: '0 4px 12px var(--color-shadow)',
-        width: width,
-        marginTop: '5px',
-        padding: '12px',
-      }}
-    >
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{
-          display: 'block',
-          fontSize: '12px',
-          fontWeight: '500',
-          color: 'var(--color-text)',
-          marginBottom: '4px'
-        }}>
-          From:
-        </label>
-        <input
-          type="date"
-          name="startDate"
-          value={dateFilter.startDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      <div style={{ marginBottom: '12px' }}>
-        <label style={{
-          display: 'block',
-          fontSize: '12px',
-          fontWeight: '500',
-          color: 'var(--color-text)',
-          marginBottom: '4px'
-        }}>
-          To:
-        </label>
-        <input
-          type="date"
-          name="endDate"
-          value={dateFilter.endDate}
-          onChange={onChange}
-          min={dateRange.min}
-          max={dateRange.max}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: '13px',
-            border: '1px solid var(--color-inputBorder)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-inputBackground)',
-            color: 'var(--color-inputText)',
-            boxSizing: 'border-box'
-          }}
-        />
-      </div>
-      {(dateFilter.startDate || dateFilter.endDate) && (
-        <div style={{
-          display: 'flex',
-          justifyContent: 'flex-end',
-          paddingTop: '8px',
-          borderTop: '1px solid var(--color-border)'
-        }}>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onClear();
-            }}
-            style={{
-              padding: '4px 8px',
               backgroundColor: 'transparent',
               color: 'var(--color-textSecondary)',
               border: '1px solid var(--color-borderSecondary)',
@@ -594,6 +469,9 @@ const OffsetTransactions = ({ helpTextVisible }) => {
 
   // Add state for showing all transactions (bypass month filtering)
   const [showAllTransactions, setShowAllTransactions] = useState(false);
+  // It belongs to the category filter, so it ends when that filter is cleared
+  const isShowingAllMonths = showAllTransactions && categoryFilter.length > 0;
+  const transactionsHeadingRef = useRef(null);
 
   // Key for localStorage
   const CATEGORY_ORDER_KEY = 'offset_categories_order';
@@ -690,7 +568,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
   // Add new transaction state
   const [isAddingTransaction, setIsAddingTransaction] = useState(false);
   const [newTransaction, setNewTransaction] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDateString(),
     description: '',
     amount: '',
     category: null,
@@ -788,7 +666,10 @@ const OffsetTransactions = ({ helpTextVisible }) => {
   };
 
   // Handle category double click to filter by that category
-  const handleCategoryDoubleClick = (category) => {
+  const handleCategoryDoubleClick = (bucket) => {
+    // Transactions in the "Uncategorized" bucket have no category
+    const category = bucket === 'Uncategorized' ? null : bucket;
+
     // Clear date filter so we see all transactions for this category
     setDateFilter({ startDate: '', endDate: '' });
 
@@ -802,10 +683,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     setShowAllTransactions(true);
 
     // Scroll to transactions table
-    const transactionsSection = document.querySelector('h2');
-    if (transactionsSection) {
-      transactionsSection.scrollIntoView({ behavior: 'smooth' });
-    }
+    transactionsHeadingRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   // Handle label filter change
@@ -866,7 +744,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       if (response.data.success) {
         // Show success notification
         const notification = document.createElement('div');
-        notification.textContent = 'Offset bank feeds refreshed successfully!';
+        notification.textContent = response.data.message || 'Offset bank feeds refreshed successfully!';
         notification.style.position = 'fixed';
         notification.style.top = '20px';
         notification.style.right = '20px';
@@ -992,20 +870,19 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     );
 
     // Group split transactions together after filtering and sorting
-    // Pass original transactions array to handle missing parents gracefully
-    filtered = groupSplitTransactions(filtered, transactions);
+    filtered = groupSplitTransactions(filtered);
 
     setAllFilteredTransactions(filtered);
 
     let tableFiltered = filtered;
 
-    // Only apply month filter if there's no date range filter AND showAllTransactions is false
-    if (!dateFilter.startDate && !dateFilter.endDate && !showAllTransactions) {
-      tableFiltered = filterByMonth(filtered, currentMonth, currentYear, transactions);
+    // Only apply month filter if there's no date range filter and we're not showing all months
+    if (!dateFilter.startDate && !dateFilter.endDate && !isShowingAllMonths) {
+      tableFiltered = filterByMonth(filtered, currentMonth, currentYear);
     }
 
     setFilteredTransactions(tableFiltered);
-  }, [transactions, filters.sortBy, dateFilter, categoryFilter, labelFilter, currentMonth, currentYear, showAllTransactions]);
+  }, [transactions, filters.sortBy, dateFilter, categoryFilter, labelFilter, currentMonth, currentYear, isShowingAllMonths, users, splitAllocations, isTransactionsLoading]);
 
   // Update user color styles when users change
   useEffect(() => {
@@ -1041,10 +918,10 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     setFilters(prev => ({ ...prev, sortBy: newSort }));
   };
 
-  const handleDateFilterChange = (e) => {
-    const { name, value } = e.target;
-    setDateFilter(prev => ({ ...prev, [name]: value }));
+  const handleDateFilterApply = (nextDateFilter) => {
+    setDateFilter(nextDateFilter);
     setShowAllTransactions(false); // Reset to date-filtered view when applying date filters
+    setActiveFilterColumn(null);
   };
 
   const clearFilters = () => {
@@ -1068,8 +945,8 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     });
 
     return {
-      min: minDate.toISOString().split('T')[0],
-      max: maxDate.toISOString().split('T')[0]
+      min: toLocalDateString(minDate),
+      max: toLocalDateString(maxDate)
     };
   };
 
@@ -1415,9 +1292,22 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     }
   };
 
+  // What the cell editor starts with: the value as shown in the table
+  const getEditValue = (transaction, field) => {
+    if (field === 'label') return getTransactionLabel(transaction) || '';
+    if (field === 'date') return transaction.date ? toLocalDateString(transaction.date) : '';
+    return transaction[field] || '';
+  };
+
   const handleUpdate = async (transactionId, field) => {
     // Special handling for label field - use new split configuration system
     if (field === 'label') {
+      // Leaving the editor without a new choice must not touch the split
+      const transaction = transactions.find(t => t.id === transactionId);
+      if (transaction && (editValue || '') === getEditValue(transaction, 'label')) {
+        setEditCell(null);
+        return;
+      }
       await handleSplitConfigUpdate(transactionId, editValue);
     } else {
       // For all other fields, use the existing optimized update handler
@@ -1569,7 +1459,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     return (
       <div
         className={isInEditMode ? '' : 'cell-content editable-cell'}
-        onDoubleClick={isInEditMode ? undefined : () => handleDoubleClick(transaction.id, field, transaction[field] || '')}
+        onDoubleClick={isInEditMode ? undefined : () => handleDoubleClick(transaction.id, field, getEditValue(transaction, field))}
         style={{
           pointerEvents: isInEditMode ? 'none' : 'auto',
           position: 'relative',
@@ -1618,7 +1508,8 @@ const OffsetTransactions = ({ helpTextVisible }) => {
     else if (transaction.split_from_id) {
       const originalTransaction = transactions.find(t => t.id === transaction.split_from_id);
       const allSplits = transactions.filter(t => t.split_from_id === transaction.split_from_id);
-      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)];
+      // The original can be missing if it was deleted
+      return [originalTransaction, ...allSplits.filter(t => t.id !== transaction.id)].filter(Boolean);
     }
     return [];
   };
@@ -1722,7 +1613,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                 <DateFilterDropdown
                   isActive={activeFilterColumn === 'date'}
                   dateFilter={dateFilter}
-                  onChange={handleDateFilterChange}
+                  onApply={handleDateFilterApply}
                   onClear={() => setDateFilter({ startDate: '', endDate: '' })}
                   dateRange={dateRange}
                 />
@@ -1860,7 +1751,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                             flexShrink: 0
                           }}
                           onMouseOver={(e) => {
-                            e.currentTarget.style.backgroundColor = '#f0f0f0';
+                            e.currentTarget.style.backgroundColor = 'var(--color-backgroundHover)';
                           }}
                           onMouseOut={(e) => {
                             e.currentTarget.style.backgroundColor = 'transparent';
@@ -2003,7 +1894,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
 
   const resetNewTransactionForm = () => {
     setNewTransaction({
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateString(),
       description: '',
       amount: '',
       category: null,
@@ -2043,40 +1934,6 @@ const OffsetTransactions = ({ helpTextVisible }) => {
         // Create split configuration if label is provided
         if (newTransaction.label) {
           await createSplitConfigForNewTransaction(addedTransaction.id, newTransaction.label);
-        }
-
-        const transactionDate = new Date(addedTransaction.date);
-        const isInCurrentMonth = transactionDate.getMonth() === currentMonth &&
-          transactionDate.getFullYear() === currentYear;
-
-        if (isInCurrentMonth) {
-          let shouldAdd = true;
-
-          if (dateFilter.startDate || dateFilter.endDate) {
-            if (dateFilter.startDate && new Date(addedTransaction.date) < new Date(dateFilter.startDate)) {
-              shouldAdd = false;
-            }
-            if (dateFilter.endDate && new Date(addedTransaction.date) > new Date(dateFilter.endDate)) {
-              shouldAdd = false;
-            }
-          }
-
-          if (categoryFilter.length > 0) {
-            if (!categoryFilter.includes(addedTransaction.category) &&
-              !(categoryFilter.includes(null) && !addedTransaction.category)) {
-              shouldAdd = false;
-            }
-          }
-
-          if (labelFilter.length > 0) {
-            if (!labelFilter.includes(addedTransaction.label)) {
-              shouldAdd = false;
-            }
-          }
-
-          if (shouldAdd) {
-            setFilteredTransactions(prev => [addedTransaction, ...prev]);
-          }
         }
 
         showSuccessNotification('Transaction added successfully!');
@@ -2248,7 +2105,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       return sum + (parseFloat(split.amount) || 0);
     }, 0);
 
-    return originalAmount - splitTotal;
+    return roundToCents(originalAmount - splitTotal);
   };
 
   const handleSaveSplit = async () => {
@@ -2262,9 +2119,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       return;
     }
 
-    const totalSplitAmount = splitTransactions.reduce((sum, split) =>
-      sum + parseFloat(split.amount || 0), 0
-    );
+    const totalSplitAmount = sumAmounts(splitTransactions);
 
     const originalAmount = parseFloat(transactionToSplit.amount) || 0;
 
@@ -2324,14 +2179,11 @@ const OffsetTransactions = ({ helpTextVisible }) => {
         const transactionsResponse = await axios.get(getApiUrl('/offset-transactions'));
         setTransactions(transactionsResponse.data);
 
-        // Find the newly created split transactions (they have split_from_id = originalTransactionId)
-        // Sort by ID descending to get the most recent ones first, then take only the number we just created
-        const allSplitTransactions = transactionsResponse.data
-          .filter(t => t.split_from_id === transactionToSplit.id)
-          .sort((a, b) => b.id - a.id); // Sort by ID descending (highest/newest first)
-
-        // Take only the number of transactions we just created (they should be the newest ones)
-        const newSplitTransactions = allSplitTransactions.slice(0, splitTransactions.length);
+        // New transactions come back in the same order as splitTransactions
+        const { allocations, splitTransactions: newSplitTransactions } = response.data.data;
+        if (allocations) {
+          setSplitAllocations(prev => ({ ...prev, [transactionToSplit.id]: allocations }));
+        }
 
         // Create split configurations for each split transaction that had a label
         const splitConfigPromises = splitTransactions.map(async (split, index) => {
@@ -2394,7 +2246,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
       }
     } catch (error) {
       console.error('Error splitting transaction:', error);
-      showErrorNotification('Failed to split transaction. Please try again.');
+      showErrorNotification(error.response?.data?.error || 'Failed to split transaction. Please try again.');
     } finally {
       setIsSavingSplit(false);
     }
@@ -2448,7 +2300,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
           left: '0',
           width: '100%',
           height: '100%',
-          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          backgroundColor: 'var(--color-modalOverlay)',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
@@ -2523,7 +2375,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                   fontWeight: '500',
                   border: '1px solid #f9a8d4'
                 }}>
-                  👤 Labels: {labelFilter.slice(0, 3).join(', ')}{labelFilter.length > 3 ? ` +${labelFilter.length - 3} more` : ''}
+                  👤 Labels: {labelFilter.slice(0, 3).map(label => label || '(empty)').join(', ')}{labelFilter.length > 3 ? ` +${labelFilter.length - 3} more` : ''}
                 </span>
               )}
               <span style={{
@@ -3170,11 +3022,13 @@ const OffsetTransactions = ({ helpTextVisible }) => {
         )}
       </div>
 
-      <h2 className="section-title">
+      <h2 className="section-title" ref={transactionsHeadingRef}>
         Offset Transactions
         <span className="date-label">
           {dateFilter.startDate || dateFilter.endDate ? (
             `(${dateFilter.startDate ? new Date(dateFilter.startDate).toLocaleDateString() : 'Start'} - ${dateFilter.endDate ? new Date(dateFilter.endDate).toLocaleDateString() : 'Today'})`
+          ) : isShowingAllMonths ? (
+            '(All months)'
           ) : (
             `(${new Date(currentYear, currentMonth).toLocaleString('default', { month: 'long' })} ${currentYear})`
           )}
@@ -3352,7 +3206,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
             <div style={{ marginBottom: '24px' }}>
               <h3 style={{
                 margin: '0 0 16px 0',
-                color: '#374151',
+                color: 'var(--color-text)',
                 fontSize: '16px',
                 fontWeight: '500'
               }}>
@@ -3361,9 +3215,9 @@ const OffsetTransactions = ({ helpTextVisible }) => {
 
               <div style={{
                 padding: '16px',
-                backgroundColor: '#f9fafb',
+                backgroundColor: 'var(--color-backgroundTertiary)',
                 borderRadius: '8px',
-                border: '1px solid #e5e7eb',
+                border: '1px solid var(--color-border)',
                 marginBottom: '16px'
               }}>
                 <label style={{
@@ -3386,7 +3240,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                   <div>
                     <div style={{
                       fontSize: '14px',
-                      color: '#374151',
+                      color: 'var(--color-text)',
                       fontWeight: '500',
                       marginBottom: '4px'
                     }}>
@@ -3394,7 +3248,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                     </div>
                     <div style={{
                       fontSize: '13px',
-                      color: '#6b7280',
+                      color: 'var(--color-textSecondary)',
                       lineHeight: '1.4'
                     }}>
                       When enabled, savings buckets with a balance of zero (or less than 1 cent) will be hidden from the display.
@@ -3408,7 +3262,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
             <div style={{ marginBottom: '24px' }}>
               <h3 style={{
                 margin: '0 0 16px 0',
-                color: '#374151',
+                color: 'var(--color-text)',
                 fontSize: '16px',
                 fontWeight: '500'
               }}>
@@ -3483,7 +3337,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
               gap: '12px',
               marginTop: '24px',
               paddingTop: '16px',
-              borderTop: '1px solid #e5e7eb'
+              borderTop: '1px solid var(--color-border)'
             }}>
               <button
                 onClick={() => setShowSettings(false)}
@@ -3527,7 +3381,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
           zIndex: 1000
         }}>
           <div style={{
-            backgroundColor: 'white',
+            backgroundColor: 'var(--color-modalBackground)',
             padding: '20px',
             borderRadius: '8px',
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
@@ -3552,9 +3406,11 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                     width: '100%',
                     padding: '10px',
                     borderRadius: '4px',
-                    border: '1px solid #ddd',
+                    border: '1px solid var(--color-inputBorder)',
                     fontSize: '14px',
-                    boxSizing: 'border-box'
+                    boxSizing: 'border-box',
+                    backgroundColor: 'var(--color-inputBackground)',
+                    color: 'var(--color-inputText)'
                   }}
                   required
                 />
@@ -3573,9 +3429,11 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                     width: '100%',
                     padding: '10px',
                     borderRadius: '4px',
-                    border: '1px solid #ddd',
+                    border: '1px solid var(--color-inputBorder)',
                     fontSize: '14px',
-                    boxSizing: 'border-box'
+                    boxSizing: 'border-box',
+                    backgroundColor: 'var(--color-inputBackground)',
+                    color: 'var(--color-inputText)'
                   }}
                   placeholder="Enter transaction description"
                   required
@@ -3596,9 +3454,11 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                     width: '100%',
                     padding: '10px',
                     borderRadius: '4px',
-                    border: '1px solid #ddd',
+                    border: '1px solid var(--color-inputBorder)',
                     fontSize: '14px',
-                    boxSizing: 'border-box'
+                    boxSizing: 'border-box',
+                    backgroundColor: 'var(--color-inputBackground)',
+                    color: 'var(--color-inputText)'
                   }}
                   placeholder="Enter amount (negative for expenses)"
                   required
@@ -3820,7 +3680,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                           🏷️ {transactionToSplit.category}
                         </span>
                       )}
-                      {transactionToSplit.label && (
+                      {getEditValue(transactionToSplit, 'label') && (
                         <span style={{
                           padding: '4px 8px',
                           backgroundColor: 'var(--color-warningLight)',
@@ -3830,7 +3690,7 @@ const OffsetTransactions = ({ helpTextVisible }) => {
                           fontWeight: '500',
                           border: '1px solid var(--color-warning)'
                         }}>
-                          👤 {transactionToSplit.label}
+                          👤 {getEditValue(transactionToSplit, 'label')}
                         </span>
                       )}
                     </div>

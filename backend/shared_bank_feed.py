@@ -6,6 +6,7 @@ Inherits from BaseBankFeed and adds specific categorization and labeling logic.
 """
 
 import os
+import sys
 from typing import Dict, List, Optional, Any
 from base_bank_feed import BaseBankFeed, BankFeedFactory, ACCOUNT_CONFIGS
 from logging_config import get_logger
@@ -154,6 +155,24 @@ class SharedBankFeed(BaseBankFeed):
             List of processed transactions
         """
         return self.categorize_and_label_transactions(transactions)
+    
+    def before_insert(self, cursor: Any, transactions: List[Dict[str, Any]]) -> None:
+        """
+        Register bank categories that are new to us. shared_transactions.bank_category
+        references shared_category, so a single unknown one would fail the whole refresh.
+        They start without a budget category, like 'Transfers'.
+        """
+        cursor.execute(
+            """
+            INSERT INTO shared_category (bank_category)
+            SELECT c FROM (SELECT DISTINCT UNNEST(%s::text[]) AS c) cats
+            WHERE NOT EXISTS (SELECT 1 FROM shared_category s WHERE s.bank_category = c)
+            RETURNING bank_category
+            """,
+            ([tx['bank_category'] for tx in transactions if tx['bank_category'] is not None],),
+        )
+        for (bank_category,) in cursor.fetchall():
+            logger.info(f"➕ New bank category '{bank_category}' (not mapped to a budget category yet)")
 
 
 def main():
@@ -166,7 +185,7 @@ def main():
     
     if not config['account_id']:
         logger.error("❌ Error: ULTIMATE_AWARDS_CC_ID environment variable not set")
-        return
+        sys.exit(1)
     
     # Create and run the bank feed
     bank_feed = BankFeedFactory.create_bank_feed(config, SharedBankFeed)

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { filterByLabel, applyFilters } from './filterTransactions';
+import { filterByLabel, filterByUnpaid, applyFilters } from './filterTransactions';
 
 // Mock data for testing
 const mockTransactions = [
@@ -39,6 +39,33 @@ const mockNewTransactions = [
 ];
 
 describe('filterTransactions utilities', () => {
+  describe('unpaid filter', () => {
+    const transactions = [
+      { id: 1, mark: true, date: '2024-01-05', amount: -10, bank_category: 'Food' },
+      { id: 2, mark: false, date: '2024-01-10', amount: -20, bank_category: 'Food' },
+      { id: 3, mark: null, date: '2024-01-15', amount: -30, bank_category: 'Transport' },
+      { id: 4, mark: false, date: '2024-02-10', amount: -40, bank_category: 'Food' },
+    ];
+
+    test('should return everything when switched off', () => {
+      expect(filterByUnpaid(transactions, false)).toEqual(transactions);
+    });
+
+    test('should keep only transactions not marked as paid', () => {
+      expect(filterByUnpaid(transactions, true).map(t => t.id)).toEqual([2, 3, 4]);
+    });
+
+    test('should combine with date range and category filters', () => {
+      const result = applyFilters(transactions, {
+        unpaidOnly: true,
+        dateFilter: { startDate: '2024-01-01', endDate: '2024-01-31' },
+        bankCategoryFilter: ['Food'],
+        sortBy: 'date-desc'
+      });
+      expect(result.map(t => t.id)).toEqual([2]);
+    });
+  });
+
   describe('filterByLabel', () => {
     test('should return all transactions when labelFilter is empty', () => {
       const result = filterByLabel(mockTransactions, []);
@@ -164,6 +191,15 @@ describe('filterTransactions utilities', () => {
       const result = filterByLabel(mixedTransactions, ['Alice'], mockGetTransactionLabel);
       expect(result).toHaveLength(2); // One static Alice + one dynamic Alice
       expect(result.map(t => t.id)).toEqual([1, 6]);
+    });
+  });
+
+  describe('label sorting', () => {
+    test('sorts on the label from the split, not on the legacy label column', () => {
+      const transactions = [{ id: 1, label: null }, { id: 2, label: 'Both' }, { id: 3, label: null }];
+      const labels = { 1: 'Ruby', 2: 'Jack', 3: 'Both' };
+      const sorted = applyFilters(transactions, { sortBy: 'label-asc' }, t => labels[t.id]);
+      expect(sorted.map(t => t.id)).toEqual([3, 2, 1]);
     });
   });
 

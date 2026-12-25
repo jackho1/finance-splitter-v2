@@ -1,14 +1,38 @@
 const express = require('express');
 const { pool, withTransaction } = require('../db');
-const { TRANSACTION_TYPES } = require('../transactionTypes');
+const { TRANSACTION_TYPES, getTypeCache } = require('../transactionTypes');
+const { SPLIT_ALLOCATIONS_BY_TRANSACTION } = require('../queries');
 const {
   asyncRoute, ok, created, badRequest, notFound,
   getFieldType, normalizeValue, valuesAreEqual,
   resolveCategoryNameOrIdToId, buildSetClause,
+  groupAllocationsByTransaction, rescaleAllocations,
 } = require('../helpers');
 
 const router = express.Router();
 const SHARED = TRANSACTION_TYPES.shared;
+
+/**
+ * Bring a transaction's split allocations back in line with its amount. Per-user
+ * totals are summed from the allocations, so this must run (in the same DB
+ * transaction) whenever a transaction's amount changes.
+ * Returns the refreshed allocations, or undefined when the transaction has none.
+ */
+async function syncAllocationsToAmount(client, cfg, transactionId, amount) {
+  const typeId = (await getTypeCache(client)).transactionTypesByCode.get(cfg.code)?.id;
+  const { rows } = await client.query(SPLIT_ALLOCATIONS_BY_TRANSACTION, [typeId, transactionId]);
+  if (!rows.length) return undefined;
+
+  const amounts = rescaleAllocations(rows, parseFloat(amount) || 0);
+  await client.query(
+    `UPDATE transaction_split_allocations tsa SET amount = v.amount
+       FROM UNNEST($1::int[], $2::numeric[]) AS v(id, amount)
+      WHERE tsa.id = v.id`,
+    [rows.map((r) => r.allocation_id), amounts],
+  );
+  const updated = rows.map((r, i) => ({ ...r, amount: amounts[i] }));
+  return groupAllocationsByTransaction(updated)[transactionId];
+}
 
 /* ================================================================== */
 /* Shared transactions – bespoke routes kept for API compatibility     */
@@ -195,6 +219,9 @@ function mountTypeRoutes(cfg, paths) {
 
         let processed = normalizeValue(v, ftype);
         if (k === 'mark' && processed === null) processed = false;
+        if ((k === 'amount' || k === 'date') && processed === null) {
+          throw Object.assign(new Error(`A valid ${k} is required`), { status: 400 });
+        }
         if (!valuesAreEqual(current[k], processed, ftype)) validUpdates[k] = processed;
       }
 
@@ -206,12 +233,19 @@ function mountTypeRoutes(cfg, paths) {
         `UPDATE ${cfg.table} SET ${clause} WHERE id = $${values.length}`, values,
       );
       const fresh = await client.query(`SELECT * FROM ${cfg.view} WHERE id = $1`, [id]);
-      return { data: fresh.rows[0], changedFields: Object.keys(validUpdates) };
+      const allocations = 'amount' in validUpdates
+        ? await syncAllocationsToAmount(client, cfg, id, fresh.rows[0].amount)
+        : undefined;
+      return { data: fresh.rows[0], changedFields: Object.keys(validUpdates), allocations };
     });
 
     if (result.notFound)  return notFound(res, 'Transaction not found');
     if (result.optimized) return ok(res, result.data, { message: 'No changes detected - transaction not updated', optimized: true });
-    return ok(res, result.data, { message: 'Transaction updated successfully', changedFields: result.changedFields });
+    return ok(res, result.data, {
+      message: 'Transaction updated successfully',
+      changedFields: result.changedFields,
+      allocations: result.allocations,
+    });
   }));
 
   /* ---- POST /split – split into child transactions ------------- */
@@ -249,7 +283,7 @@ function mountTypeRoutes(cfg, paths) {
             `The total of splits and remaining amount (${total.toFixed(2)}) does not match the original transaction amount (${Math.abs(originalAmount).toFixed(2)})`,
           ), { status: 400 });
         }
-      } else if (splitTotal > Math.abs(originalAmount)) {
+      } else if (splitTotal - Math.abs(originalAmount) > 0.005) { // tolerate float noise, e.g. 1.10 + 2.20
         // shared: allow partial split, just not over
         throw Object.assign(new Error('Split amounts exceed the original transaction amount'), { status: 400 });
       }
@@ -289,28 +323,26 @@ function mountTypeRoutes(cfg, paths) {
       } else {
         newAmount = remainingAmount;
       }
-      await client.query(
-        `UPDATE ${cfg.table} SET amount = $1, has_split = TRUE WHERE id = $2`,
+      const { rows: [updated] } = await client.query(
+        `UPDATE ${cfg.table} SET amount = $1, has_split = TRUE WHERE id = $2 RETURNING amount`,
         [newAmount, originalTransactionId],
       );
+      const allocations = await syncAllocationsToAmount(client, cfg, originalTransactionId, updated.amount);
 
-      return { originalAmount, createdRows, signedRemaining: newAmount };
+      return { originalAmount, createdRows, signedRemaining: newAmount, allocations };
     });
 
-    // Match legacy response shapes
-    if (cfg.categoryTable) {
-      return res.json({
-        success: true,
-        message: 'Transaction split successfully',
-        data: {
-          originalTransactionId,
-          originalAmount: out.originalAmount,
-          splitTransactions: out.createdRows,
-          remainingAmount: out.signedRemaining,
-        },
-      });
-    }
-    return res.json({ success: true, message: 'Transaction split successfully' });
+    return res.json({
+      success: true,
+      message: 'Transaction split successfully',
+      data: {
+        originalTransactionId,
+        originalAmount: out.originalAmount,
+        splitTransactions: out.createdRows,   // same order as the request
+        remainingAmount: out.signedRemaining,
+        allocations: out.allocations,         // the original's, after the amount change
+      },
+    });
   }));
 }
 
