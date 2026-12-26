@@ -1,0 +1,672 @@
+/* Bills page */
+
+.bills-page {
+  font-family: 'Inter', sans-serif;
+  color: var(--color-text);
+}
+
+.bills-page button {
+  width: auto;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* ---- Totals ---- */
+
+.bills-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px 48px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 16px auto 24px;
+  padding: 16px 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background-color: var(--color-backgroundSecondary);
+  box-shadow: 0 2px 10px var(--color-shadowLight);
+}
+
+.bills-summary > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.bills-summary .label {
+  color: var(--color-textSecondary);
+  font-size: 13px;
+}
+
+.bills-summary .value {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.bills-summary .main .value {
+  font-size: 32px;
+}
+
+.bills-summary .value.small {
+  font-size: 16px;
+  line-height: 26px;
+}
+
+/* ---- Year, person, frequency ---- */
+
+.bills-navigation {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bills-navigation .month-display {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.bills-navigation .table-navigation-right {
+  flex-wrap: wrap;
+}
+
+.bills-navigation select.app-input {
+  margin: 0;
+  padding: 7px 10px;
+}
+
+.frequency-toggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--color-buttonSecondaryBorder);
+  border-radius: 6px;
+  background-color: var(--color-buttonSecondary);
+}
+
+/* Reads as part of the text around it */
+.bills-page .bill-compare-year {
+  width: auto;
+  margin: 0;
+  padding: 1px 2px;
+  border: 1px solid var(--color-buttonSecondaryBorder);
+  border-radius: 4px;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bill-compare-year option {
+  background-color: var(--color-inputBackground);
+  color: var(--color-inputText);
+}
+
+.bill-sort-after {
+  margin-left: 6px;
+}
+
+.frequency-toggle button {
+  width: auto;
+  margin: 0;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-textSecondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.frequency-toggle button[aria-pressed='true'] {
+  background-color: var(--color-buttonPrimary);
+  color: var(--color-buttonPrimaryText);
+}
+
+/* Same as Add Transaction on the other pages */
+.bills-add {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 15px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-success);
+  color: var(--color-textInverse);
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* ---- Table ---- */
+
+.bills-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+.bills-table th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-tableHeader);
+  color: var(--color-tableHeaderText);
+  font-weight: 600;
+  text-align: left;
+}
+
+.bills-table td {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.bills-table tbody tr:not(.bill-details-row):hover,
+.bills-table tr.expanded {
+  background-color: var(--color-tableRowHover);
+}
+
+.bills-table .col-bill { width: 22%; }
+.bills-table .col-cost { width: 16%; }
+.bills-table .col-change { width: 20%; }
+
+.bills-table .col-share { width: 13%; }
+
+.bills-table .col-cost,
+.bills-table .col-share,
+.bills-table .col-change {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bills-table tfoot td {
+  padding: 10px 12px;
+  border-bottom: none;
+  background-color: var(--color-tableHeader);
+  font-weight: 600;
+}
+
+.bill-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bill-sort .sort-indicator {
+  position: static;
+  transform: none;
+  opacity: 0.4;
+}
+
+.bill-sort .sort-indicator.active {
+  opacity: 1;
+}
+
+.bill-cell {
+  min-height: 20px;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.col-bill .bill-cell {
+  font-weight: 500;
+}
+
+.bill-cell.carried-over {
+  color: var(--color-textSecondary);
+}
+
+.bills-table .bill-share {
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.bills-table .bill-share:hover {
+  background-color: var(--color-backgroundHover);
+}
+
+/* Color and name */
+.bill-name {
+  display: flex;
+  align-items: center;
+}
+
+.bill-name > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.bill-name .bill-cell {
+  padding-left: 4px;
+}
+
+.bills-table .bill-color {
+  display: flex;
+  flex-shrink: 0;
+  padding: 5px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.bill-color > span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.bills-table .bill-color:hover {
+  background-color: var(--color-backgroundHover);
+}
+
+.bill-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bills-page .bill-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.bills-page .bill-swatch[aria-pressed='true'],
+.bill-swatch-custom.chosen input {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.bills-page .bill-swatch-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.bill-swatch-custom input {
+  width: 28px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+/* Dragged by its name, with the same handle as on the Budgets page */
+.bill-cell.draggable {
+  position: relative;
+  cursor: move;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bill-cell.draggable::before {
+  content: '⋮⋮';
+  position: absolute;
+  left: -28px; /* before the color */
+  color: var(--color-textSecondary);
+  font-size: 12px;
+  letter-spacing: -2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.bills-table tr:hover .bill-cell.draggable::before {
+  opacity: 0.6;
+}
+
+.bills-table tbody tr.dragging,
+.bills-table tbody tr.dragging:hover {
+  outline: 2px dashed var(--color-buttonPrimary);
+  outline-offset: -2px;
+  background-color: var(--color-tableRowHover);
+}
+
+.bills-table .bill-group-row > td {
+  background-color: var(--color-backgroundTertiary);
+}
+
+.bills-table .bill-group-row .bill-cell {
+  font-weight: 600;
+}
+
+/* "Not in a group" has no color; line it up with the names that do */
+.bills-table .bill-group-row .col-bill > .bill-cell {
+  padding-left: 24px;
+}
+
+.bills-table .bill-group-row .app-muted {
+  font-weight: 400;
+}
+
+.bills-table .bill-group-row .app-button {
+  padding: 3px 10px;
+}
+
+.bills-table .in-group > .col-bill {
+  padding-left: 28px;
+}
+
+.bill-cell:focus-visible,
+.bill-expand:focus-visible,
+.bill-chip:focus-visible,
+.bill-color:focus-visible,
+.bills-page .bill-swatch:focus-visible {
+  outline: 2px solid var(--color-borderFocus);
+  outline-offset: -1px;
+}
+
+.bills-table .modern-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+}
+
+.bills-table .col-cost .modern-input {
+  text-align: right;
+}
+
+.bill-change {
+  color: var(--color-textSecondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.bills-summary .bill-change {
+  color: var(--color-text);
+  font-size: inherit;
+}
+
+.bill-change > span {
+  font-size: 0.8em;
+}
+
+.bill-change.more > span { color: var(--color-error); }
+.bill-change.less > span { color: var(--color-success); }
+
+.bill-note-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bill-note-cell > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.bill-note {
+  overflow-wrap: anywhere;
+}
+
+/* Shows that an empty cell can be filled in */
+.bill-hint {
+  color: var(--color-textTertiary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.bill-expand {
+  display: flex;
+  flex-shrink: 0;
+  padding: 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-textSecondary);
+  cursor: pointer;
+}
+
+.bill-expand:hover {
+  background-color: var(--color-backgroundHover);
+}
+
+.bills-table .bill-details-row > td {
+  padding: 8px 20px 16px;
+  background-color: var(--color-backgroundTertiary);
+}
+
+.bills-table .bill-details-row > td.empty-state {
+  padding: 3rem 1rem;
+  background-color: transparent;
+  text-align: center;
+}
+
+.bills-table .bill-group-empty > td {
+  padding: 8px 12px 8px 36px;
+  background-color: transparent;
+}
+
+.bill-history-row {
+  display: grid;
+  grid-template-columns: 60px 110px 170px 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bill-details.shared .bill-history-row {
+  grid-template-columns: 60px 110px 160px 170px 1fr auto;
+}
+
+.bills-table .app-list > .bill-history-row {
+  padding: 4px 0;
+}
+
+.bill-group-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+}
+
+.bill-group-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.bill-group-choices label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.bills-inactive {
+  max-width: 1300px;
+  margin: -1rem auto 2rem;
+}
+
+/* ---- Chart ---- */
+
+.bills-chart {
+  box-sizing: border-box;
+  max-width: 1300px;
+  margin: 0 auto 2rem;
+  padding: 16px 20px;
+  border-radius: 8px;
+  background-color: var(--color-backgroundSecondary);
+  box-shadow: 0 2px 10px var(--color-shadowLight);
+}
+
+.bills-chart h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.bills-chart-canvas {
+  height: 420px;
+}
+
+.bill-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 16px;
+}
+
+.bill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background-color: transparent;
+  color: var(--color-textSecondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bill-chip:hover:not(:disabled) {
+  background-color: var(--color-backgroundHover);
+}
+
+.bill-chip[aria-pressed='true'] {
+  border-color: var(--color-borderSecondary);
+  background-color: var(--color-backgroundTertiary);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.bill-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bill-chip-key {
+  width: 16px;
+  border-top: 3px solid; /* the color is set on the element */
+}
+
+.bill-chip-key.sum {
+  border-top-style: dashed;
+}
+
+/* ---- Tablets and narrow windows: leave room for the notes ---- */
+
+@media (min-width: 769px) and (max-width: 1000px) {
+  .bills-table th,
+  .bills-table td,
+  .bills-table tfoot td {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .bills-table .col-bill { width: 18%; }
+  .bills-table .col-cost { width: 14%; }
+  .bills-table .col-share { width: 12%; }
+  .bills-table .col-change { width: 19%; }
+  .bills-table .bill-group-row .app-muted { overflow-wrap: normal; }
+}
+
+/* ---- Phones: every bill becomes a small card ---- */
+
+@media (max-width: 768px) {
+  .bills-table,
+  .bills-table thead,
+  .bills-table tbody,
+  .bills-table tfoot {
+    display: block;
+  }
+
+  .bills-table thead {
+    display: none;
+  }
+
+  .bills-table tr:not(.bill-details-row) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .bills-table .bill-details-row {
+    display: block;
+  }
+
+  .bills-table td,
+  .bills-table tfoot td {
+    width: auto !important;
+    padding: 2px 8px;
+    border: none;
+    background: none;
+    text-align: left;
+  }
+
+  .bills-table .bill-group-row {
+    background-color: var(--color-backgroundTertiary);
+  }
+
+  .bills-table .in-group > .col-bill,
+  .bills-table .in-group > .col-note {
+    padding-left: 20px;
+  }
+
+  .bills-table .col-change { order: 1; align-self: center; }
+
+  /* Below the cost, and only where it differs */
+  .bills-table .col-share { order: 2; grid-column: 1 / -1; }
+  .bills-table .col-share:not(.shared) { display: none; }
+  .bills-table .col-share::before { content: 'Your share'; padding-left: 8px; color: var(--color-textSecondary); font-size: 13px; }
+  .bills-table .col-share > .bill-cell { display: inline-block; }
+
+  .bills-table .col-note { order: 0; }
+
+  .bill-history-row,
+  .bill-details.shared .bill-history-row {
+    grid-template-columns: 48px 1fr auto;
+  }
+
+  .bill-history-row .bill-note,
+  .bill-history-row > .app-button,
+  .bill-history-row > .app-row {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .bill-history-row .bill-note:empty {
+    display: none;
+  }
+
+  .bills-chart {
+    padding: 12px;
+  }
+
+  .bills-chart-canvas {
+    height: 340px;
+  }
+}

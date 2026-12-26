@@ -216,4 +216,16 @@ describe('getLabelDropdownOptions', () => {
     expect(result).toContainEqual({ value: 'Charlie', label: 'Charlie' });
     expect(result).toContainEqual({ value: 'Both', label: 'Both (Equal Split)' });
   });
+
+  test('should offer the current label even if it cannot be chosen anew', () => {
+    // Otherwise the dropdown would show "None", and choosing "None" would change nothing
+    const result = getLabelDropdownOptions(mockUsers, 'Alice +1');
+    expect(result[0]).toEqual({ value: '', label: 'None' });
+    expect(result).toContainEqual({ value: 'Alice +1', label: 'Alice +1' });
+  });
+
+  test('should not repeat a current label that is already offered', () => {
+    expect(getLabelDropdownOptions(mockUsers, 'All users')).toEqual(getLabelDropdownOptions(mockUsers));
+    expect(getLabelDropdownOptions(mockUsers, '')).toEqual(getLabelDropdownOptions(mockUsers));
+  });
 });

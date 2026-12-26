@@ -299,21 +299,27 @@ describe('Update Handler Functions', () => {
       showErrorNotification: () => {}
     };
 
-    test('should validate category field', async () => {
+    test('should clear the category and close the editor', async () => {
+      const updated = { id: 1, description: 'Test', amount: 100, category: null };
+      setMockAxiosResponse({ data: { success: true, data: updated, changedFields: ['category'] } });
+      let transactions = mockProps.transactions;
+      let editCell = { transactionId: 1, field: 'category' };
+
       await optimizedHandlePersonalUpdate(
         1, 
         'category', 
-        '', // Empty category
+        '', // None
         mockProps.transactions,
-        mockProps.setTransactions,
+        (update) => { transactions = update(transactions); },
         mockProps.setFilteredTransactions,
-        mockProps.setEditCell,
+        (value) => { editCell = value; },
         mockProps.setIsUpdating,
         mockProps.showErrorNotification
       );
 
-      expect(getAxiosCalls().length).toBe(0);
-      // setEditCell should NOT be called for validation errors
+      expect(getAxiosCalls().map(call => call.data)).toEqual([{ category: '' }]);
+      expect(transactions).toEqual([updated]);
+      expect(editCell).toBeNull();
     });
 
     test('should make API call for valid category', async () => {
