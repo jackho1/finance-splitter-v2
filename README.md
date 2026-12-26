@@ -25,6 +25,7 @@ A modern expense splitting application built with a React frontend, an Expo (Rea
 - Savings buckets on the Personal and Offset pages that you can create, archive, merge and restore
 - Split plans that divide recurring deposits between savings, shared costs and extra repayments
 - Reconciliations that remember which shared transactions a payment covered
+- Yearly bills with the monthly amount to put aside, notes, and how each bill changed over the years
 - RESTful API backend
 - PostgreSQL database integration
 
@@ -236,6 +237,19 @@ Matching deposits that have no category yet are listed with their split under th
 **Mark as Paid Off** saves the date range, the exact transactions and what everyone owes. When you split the payment on the Personal page, it is recognised by its amount and split using the reconciled transactions, so you do not need to remember the dates. The split dialog also shows the reconciliation's notes, and lets you choose another one. Past reconciliations can be viewed and undone with the **Reconciliations** button.
 
 **Mark as Unpaid** does the opposite for the transactions shown, for example after marking the wrong ones. It also takes them out of their reconciliations, and deletes a reconciliation that has nothing left.
+
+## 🧾 Bills
+
+The Bills page works out how much to put aside each month for bills that you pay through the year. Every user has their own list.
+
+- Amounts can be entered and shown per year or per month with the **Annual** / **Monthly** buttons. They are stored per year.
+- Double-click a name, cost or note to edit it, or open a bill for its history and to edit or remove it.
+- Every year has its own costs and notes. A cost that you do not update carries over from the year before, so in a new year you only change what is different. The table shows the change since the latest earlier year that has costs: without any for 2025, 2026 is compared with 2024. Click that year in the column title or the totals to compare with any other earlier year. The choice is remembered in the browser; choose the default year again to undo it.
+- For a bill that you split evenly with others, such as council rates, set **Paid by** to the number of people when you add or edit it. Keep entering the full cost. Once a bill is shared, a **Your share** column appears, and what to put aside, the totals, the changes and the chart only count your share. The setting belongs to the bill, so it counts for every year.
+- Drag a bill by its name to change the order. **New Group** puts bills together under a name, such as Utilities for electricity, gas and water, with its own totals. Drag bills into, between and out of groups, drag a group by its name to move it with its bills, or choose the bills with **Edit** (on phones too). Removing a group keeps its bills.
+- Removing a bill either stops it from the year shown, which keeps its history, or deletes it completely.
+- Every bill and group has its own color, the same in the table and the chart. Click its dot in the table to choose another one, or any custom color.
+- The chart shows all bills over the years. Point at a dot for the bill, amount, change and note, or choose bills or groups to compare only those. A dashed line adds several bills together, and a hollow dot is a cost that was carried over.
 
 ## 🧪 Testing
 

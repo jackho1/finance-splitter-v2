@@ -167,7 +167,8 @@ tr:hover {
   background-color: var(--color-tableRowHover);
 }
 
-/* Input theme styles */
+/* Input theme styles. Without a type an input is a text field too */
+input:not([type]),
 input[type="text"],
 input[type="number"],
 input[type="email"],

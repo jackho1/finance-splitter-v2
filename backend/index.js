@@ -36,6 +36,7 @@ app.use(require('./src/routes/userPreferences'));
 app.use(require('./src/routes/buckets'));
 app.use(require('./src/routes/reconciliations'));
 app.use(require('./src/routes/offsetSplitPlans'));
+app.use(require('./src/routes/bills'));
 app.use(require('./src/routes/sharedFilter'));
 app.use(require('./src/routes/splitConfig'));    // /transactions/:id/split-config etc.
 app.use(require('./src/routes/transactions'));   // /transactions, /personal-transactions, /offset-transactions

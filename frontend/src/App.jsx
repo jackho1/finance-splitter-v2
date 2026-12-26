@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Bar } from 'react-chartjs-2';
 import html2canvas from 'html2canvas';
 import Budgets from './Budgets';
+import Bills from './Bills';
 import PersonalTransactions from './PersonalTransactions';
 import OffsetTransactions from './OffsetTransactions';
 import { UserPreferencesProvider, useUserPreferencesContext } from './contexts/UserPreferencesContext';
@@ -3042,13 +3043,14 @@ const AppContent = () => {
         .modern-input, 
         .modern-select {
           border-radius: 20px;
-          border: 1px solid #e2e8f0;
+          border: 1px solid var(--color-inputBorder);
           padding: 8px 16px;
           font-size: 14px;
           box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
           outline: none;
           transition: all 0.2s ease;
-          background-color: white;
+          background-color: var(--color-inputBackground);
+          color: var(--color-inputText);
           min-width: 180px;
         }
         
@@ -3282,6 +3284,13 @@ const AppContent = () => {
           }
         }
         
+        .nav-button,
+        .help-toggle {
+          width: auto;
+          margin-top: 0;
+          margin-bottom: 0;
+        }
+
         .nav-button {
           display: flex;
           align-items: center;
@@ -3507,6 +3516,7 @@ const AppContent = () => {
       <div style={{ 
         marginBottom: '20px',
         display: 'flex',
+        flexWrap: 'wrap',
         gap: '10px',
         alignItems: 'center'
       }}>
@@ -3539,6 +3549,17 @@ const AppContent = () => {
             <rect x="17" y="10" width="2" height="8" rx="0.5" fill="currentColor"/>
           </svg>
           Budgets
+        </button>
+
+        <button 
+          onClick={() => setActiveTab('bills')}
+          className={`nav-button ${activeTab === 'bills' ? 'active' : ''}`}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 3V21L8 19L10 21L12 19L14 21L16 19L19 21V3L16 5L14 3L12 5L10 3L8 5L5 3Z"/>
+            <path d="M9 10H15M9 14H15"/>
+          </svg>
+          Bills
         </button>
         
         <button 
@@ -4381,6 +4402,7 @@ const AppContent = () => {
         </div>
       )}
       {activeTab === 'budgets' && <Budgets helpTextVisible={helpTextVisible} onChartClick={handleBudgetChartClick} />}
+      {activeTab === 'bills' && <Bills helpTextVisible={helpTextVisible} users={users} />}
       {activeTab === 'personal' && <PersonalTransactions helpTextVisible={helpTextVisible} users={users} splitAllocations={splitAllocations} />}
       {activeTab === 'offset' && <OffsetTransactions helpTextVisible={helpTextVisible} />}
       
